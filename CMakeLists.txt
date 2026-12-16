@@ -22,10 +22,6 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/bolide-music.in
 install(PROGRAMS ${CMAKE_BINARY_DIR}/bolide-music
 	DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-# bolide-music-push runs on the computer the songs are copied from.
-install(PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bolide-music-push
-	DESTINATION ${CMAKE_INSTALL_DATADIR}/bolide-music/tools)
-
 build_translations(i18n)
 generate_desktop(${CMAKE_SOURCE_DIR} bolide-music)
 
