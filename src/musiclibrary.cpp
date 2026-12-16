@@ -1,5 +1,8 @@
 #include "musiclibrary.h"
 
+#include "musicstorage.h"
+#include "resumestore.h"
+
 #include <QCollator>
 #include <QDir>
 #include <QDirIterator>
@@ -9,14 +12,45 @@
 #include <algorithm>
 
 MusicLibrary::MusicLibrary(QObject *parent)
-    : MusicLibrary(defaultDirectory(), kDefaultQuotaBytes, parent)
+    : MusicLibrary(defaultDirectory(), kDefaultQuotaBytes,
+                   MusicStorage::kReserveBytes, parent)
 {
+    m_resumeFile = ResumeStore::defaultFile();
 }
 
 MusicLibrary::MusicLibrary(const QString &directory, qint64 quotaBytes,
                            QObject *parent)
-    : QObject(parent), m_directory(directory), m_quotaBytes(quotaBytes)
+    : MusicLibrary(directory, quotaBytes, 0, parent)
 {
+}
+
+MusicLibrary::MusicLibrary(const QString &directory, qint64 quotaBytes,
+                           qint64 reserveBytes, QObject *parent)
+    : QObject(parent), m_directory(directory), m_capBytes(quotaBytes),
+      m_reserveBytes(reserveBytes), m_quotaBytes(quotaBytes)
+{
+    m_freeBytes = [this] { return MusicStorage::freeBytes(m_directory); };
+}
+
+bool MusicLibrary::isTrackPath(const QString &directory, const QString &path)
+{
+    const QString root = QDir(directory).absolutePath();
+    const QFileInfo info(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
+    const QString file = info.absoluteFilePath();
+    if (!file.startsWith(root + QLatin1Char('/')))
+        return false;
+    return file.mid(root.size() + 1).count(QLatin1Char('/')) <= 1 &&
+        isSupportedSuffix(info.suffix()) && !info.isDir();
+}
+
+void MusicLibrary::reloadResume()
+{
+    const QVariantMap places = m_resumeFile.isEmpty() ? QVariantMap()
+        : ResumeStore::readAll(m_resumeFile, m_directory);
+    if (places == m_resume)
+        return;
+    m_resume = places;
+    emit resumeChanged();
 }
 
 QString MusicLibrary::defaultDirectory()
@@ -115,5 +149,10 @@ void MusicLibrary::refresh()
 
     m_tracks = tracks;
     m_usedBytes = used;
+    // Reserve 0 means the file system is not consulted: only the cap applies.
+    m_quotaBytes = m_reserveBytes > 0
+        ? MusicStorage::limitBytes(m_capBytes, used, m_freeBytes(), m_reserveBytes)
+        : m_capBytes;
     emit changed();
+    reloadResume();
 }

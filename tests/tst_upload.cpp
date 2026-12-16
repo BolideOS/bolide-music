@@ -182,7 +182,7 @@ struct ServerRig
         : server(dir.filePath(QStringLiteral("music")), quota)
     {
         server.setPin(QStringLiteral("123456"));
-        server.setFreeSpaceMarginBytes(0);
+        server.setReserveBytes(0);
     }
 
     QString music() const { return dir.filePath(QStringLiteral("music")); }
@@ -449,12 +449,36 @@ private slots:
     void aFullDiskIsReportedBeforeAnythingIsWritten()
     {
         ServerRig rig;
-        rig.server.setFreeSpaceMarginBytes(1LL << 60);
+        rig.server.setReserveBytes(1LL << 60);
         const quint16 port = rig.start();
         const Response sent = exchange(port, put("a.mp3", bytes(100)));
         QCOMPARE(sent.status, 507);
         QCOMPARE(sent.error(), QStringLiteral("disk-full"));
         QVERIFY(partFiles(rig.music()).isEmpty());
+    }
+
+    void theReserveOfFreeSpaceIsNeverUsed()
+    {
+        ServerRig rig(10000);
+        qint64 free = 1500;
+        rig.server.setReserveBytes(1000);
+        rig.server.setFreeBytesProvider([&free] { return free; });
+        const quint16 port = rig.start();
+
+        QCOMPARE(exchange(port, put("a.mp3", bytes(400))).status, 200);
+        free = 1100;
+        const Response tooMuch = exchange(port, put("b.mp3", bytes(200)));
+        QCOMPARE(tooMuch.status, 507);
+        QCOMPARE(tooMuch.error(), QStringLiteral("disk-full"));
+        QVERIFY(!QFile::exists(rig.music() + "/b.mp3"));
+        QCOMPARE(exchange(port, put("b.mp3", bytes(100))).status, 200);
+
+        // The library limit shrinks to what the free space allows: the 500
+        // bytes already there plus the 100 spare bytes above the reserve.
+        free = 1100;
+        const Response list = exchange(port, get("/api/list"));
+        QCOMPARE(list.status, 200);
+        QCOMPARE(list.json().value("quota").toInt(), 600);
     }
 
     void theLibrarySizeIsLimited()

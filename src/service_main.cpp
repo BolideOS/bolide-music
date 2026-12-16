@@ -5,6 +5,7 @@
 #include "musicservice.h"
 #include "powerdaudiolease.h"
 #include "qtmediabackend.h"
+#include "resumestore.h"
 #include "uploadserver.h"
 #include "uploadsession.h"
 #include "wifinetwork.h"
@@ -50,6 +51,10 @@ int main(int argc, char *argv[])
     AudioSession session(&lease, &output);
     QtMediaBackend backend;
     MusicPlayer player(&session, &output, &backend);
+    // Where each song was left, kept across restarts of this service.
+    ResumeStore places(ResumeStore::defaultFile(), MusicLibrary::defaultDirectory());
+    player.setResumeStore(&places);
+    player.setMusicDirectory(MusicLibrary::defaultDirectory());
     MusicService service(&player);
 
     // Adding songs over Wi-Fi: one run at a time, started from the app and

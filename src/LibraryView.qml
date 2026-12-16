@@ -31,9 +31,13 @@ Item {
     property bool playing: false
     property string usage: ""
     property bool overQuota: false
+    // {path: {pos, dur, fraction}}: where songs were left off.
+    property var resume: ({})
     property string outputIcon: "ios-volume-up"
 
     signal trackChosen(int index)
+    // The row was held: offers to delete the song.
+    signal trackHeld(int index)
     signal playToggled()
     signal nowPlayingClicked()
     signal outputClicked()
@@ -134,6 +138,7 @@ Item {
 
         delegate: Rectangle {
             readonly property bool active: index === view.currentIndex
+            readonly property var place: view.resume[modelData.path]
 
             width: list.width
             height: view.style.rowHeight
@@ -146,6 +151,7 @@ Item {
                     left: parent.left
                     right: marker.left
                     verticalCenter: parent.verticalCenter
+                    verticalCenterOffset: place !== undefined ? -Dims.h(1) : 0
                     leftMargin: view.style.pillPadding * 2
                     rightMargin: Dims.w(1)
                 }
@@ -153,6 +159,32 @@ Item {
                 color: view.style.text
                 font.pixelSize: view.style.fontButton
                 elide: Text.ElideRight
+            }
+
+            // How far the song got, shown only for songs that were left.
+            Rectangle {
+                objectName: "libraryPlace"
+
+                visible: place !== undefined
+                height: Dims.h(1.2)
+                radius: height / 2
+                color: view.style.barTrack
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    leftMargin: view.style.pillPadding * 2
+                    rightMargin: view.style.pillPadding * 2
+                    bottomMargin: Dims.h(1.6)
+                }
+
+                Rectangle {
+                    height: parent.height
+                    radius: height / 2
+                    color: view.style.barFill
+                    width: place === undefined ? 0
+                        : Math.max(parent.height, parent.width * Math.min(1, place.fraction))
+                }
             }
 
             Icon {
@@ -167,6 +199,7 @@ Item {
                     right: parent.right
                     rightMargin: view.style.pillPadding * 2
                     verticalCenter: parent.verticalCenter
+                    verticalCenterOffset: place !== undefined ? -Dims.h(1) : 0
                 }
             }
 
@@ -175,6 +208,7 @@ Item {
 
                 anchors.fill: parent
                 onClicked: view.trackChosen(index)
+                onPressAndHold: view.trackHeld(index)
             }
         }
     }

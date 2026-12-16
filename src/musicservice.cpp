@@ -121,6 +121,12 @@ QString MusicService::ReleaseAudio()
     return reply();
 }
 
+QString MusicService::DeleteTrack(const QString &path)
+{
+    m_player->deleteTrack(path);
+    return reply();
+}
+
 QString MusicService::StartUpload()
 {
     if (m_upload)

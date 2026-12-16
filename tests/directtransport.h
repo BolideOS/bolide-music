@@ -60,6 +60,8 @@ public:
             reply = m_service->StopUpload();
         else if (method == QLatin1String("ReleaseAudio"))
             reply = m_service->ReleaseAudio();
+        else if (method == QLatin1String("DeleteTrack"))
+            reply = m_service->DeleteTrack(args.value(0).toString());
         else
             qFatal("unknown method %s", qPrintable(method));
         QTimer::singleShot(0, this, [done, reply] { done(reply, false); });

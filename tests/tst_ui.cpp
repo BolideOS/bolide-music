@@ -23,6 +23,7 @@
 #include "musicplayer.h"
 #include "musicservice.h"
 #include "powerdaudiolease.h"
+#include "resumestore.h"
 #include "uploadserver.h"
 #include "uploadsession.h"
 
@@ -66,14 +67,21 @@ struct Service
     std::unique_ptr<AudioSession> session;
     std::unique_ptr<FakeBackend> backend;
     std::unique_ptr<MusicPlayer> player;
+    std::unique_ptr<ResumeStore> places;
     std::unique_ptr<MusicService> service;
 
-    Service(PowerdAudioLease *lease, AudioOutput *output, UploadSession *upload = nullptr)
+    Service(PowerdAudioLease *lease, AudioOutput *output, UploadSession *upload = nullptr,
+            const QString &musicDir = QString(), const QString &stateFile = QString())
         : session(new AudioSession(lease, output)),
           backend(new FakeBackend),
           player(new MusicPlayer(session.get(), output, backend.get())),
           service(new MusicService(player.get()))
     {
+        if (!musicDir.isEmpty()) {
+            places.reset(new ResumeStore(stateFile, musicDir));
+            player->setResumeStore(places.get());
+            player->setMusicDirectory(musicDir);
+        }
         service->setUpload(upload);
     }
 };
@@ -93,7 +101,7 @@ struct Upload
           lease(wake, QStringLiteral("Wake")),
           session(&server, &net, &lease)
     {
-        server.setFreeSpaceMarginBytes(0);
+        server.setReserveBytes(0);
     }
 };
 
@@ -145,13 +153,55 @@ struct Rig
 
     void clickRow(const QString &listName, int row)
     {
-        QQuickItem *list = item(listName);
-        QVERIFY2(list, qPrintable(listName));
-        QQuickItem *content = list->property("contentItem").value<QQuickItem *>();
-        QVERIFY(content);
-        QQuickItem *delegate = content->childItems().value(row);
+        QQuickItem *delegate = rowItem(listName, row);
         QVERIFY(delegate);
         click(delegate);
+    }
+
+    QQuickItem *rowItem(const QString &listName, int row)
+    {
+        QQuickItem *list = item(listName);
+        if (!list)
+            return nullptr;
+        QQuickItem *content = list->property("contentItem").value<QQuickItem *>();
+        if (!content)
+            return nullptr;
+        // The content item also holds a zero-width placeholder; rows are the
+        // visible children, top to bottom.
+        QList<QQuickItem *> rows;
+        const auto children = content->childItems();
+        for (QQuickItem *child : children) {
+            if (child->width() > 0)
+                rows.append(child);
+        }
+        std::sort(rows.begin(), rows.end(),
+                  [](QQuickItem *a, QQuickItem *b) { return a->y() < b->y(); });
+        return rows.value(row);
+    }
+
+    // The progress bar under a song, or null when the row has none yet.
+    QQuickItem *placeBar(int row)
+    {
+        QQuickItem *delegate = rowItem(QStringLiteral("libraryList"), row);
+        return delegate ? findItem(delegate, QStringLiteral("libraryPlace")) : nullptr;
+    }
+
+    bool placeShown(int row)
+    {
+        QQuickItem *bar = placeBar(row);
+        return bar && bar->isVisible();
+    }
+
+    // Holds a finger on the row until the press-and-hold fires.
+    void holdRow(const QString &listName, int row)
+    {
+        QQuickItem *delegate = rowItem(listName, row);
+        QVERIFY(delegate);
+        const QPoint at = delegate->mapToScene(QPointF(delegate->width() / 2,
+                                                       delegate->height() / 2)).toPoint();
+        QTest::mousePress(view.get(), Qt::LeftButton, Qt::NoModifier, at);
+        QTest::qWait(1100);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, Qt::NoModifier, at);
     }
 
     // Opens the app window on the running service, as invoker would.
@@ -210,12 +260,14 @@ private:
         qputenv("FAKE_PACTL_DIR", m_rig->path("pactl").toLocal8Bit());
 
         m_rig->library.reset(new MusicLibrary(m_rig->path("music"), 1024LL * 1024));
+        m_rig->library->setResumeFile(m_rig->path("state/positions.json"));
         m_rig->output.reset(new AudioOutput(m_rig->path("settings.ini")));
         m_rig->powerd = new FakeTransport;
         m_rig->lease.reset(new PowerdAudioLease(m_rig->powerd));
         m_rig->upload.reset(new Upload(m_rig->path("music")));
         m_rig->music.reset(new Service(m_rig->lease.get(), m_rig->output.get(),
-                                       &m_rig->upload->session));
+                                       &m_rig->upload->session, m_rig->path("music"),
+                                       m_rig->path("state/positions.json")));
         m_rig->transport = new DirectTransport(m_rig->music->service.get());
         m_rig->library->refresh();
 
@@ -467,6 +519,104 @@ private slots:
         QVERIFY(!rig().client->wantPlay());
     }
 
+    // --- where songs were left, and deleting them ----------------------------
+
+    void aSongThatWasLeftShowsHowFarItGot()
+    {
+        QVERIFY(rig().placeBar(1));
+        QVERIFY(!rig().placeShown(1));
+
+        QVERIFY(rig().music->places->save(rig().trackPath(1), 60000, 240000));
+        rig().library->reloadResume();
+        QTRY_VERIFY(rig().placeShown(1));
+        QVERIFY(!rig().placeShown(0));
+        QQuickItem *fill = rig().placeBar(1)->childItems().value(0);
+        QVERIFY(fill);
+        QVERIFY(qAbs(fill->width() / fill->parentItem()->width() - 0.25) < 0.02);
+
+        // Tapping the song resumes it there, through the service.
+        rig().clickRow("libraryList", 1);
+        QTRY_VERIFY_WITH_TIMEOUT(rig().backend()->calls.contains("play"), 8000);
+        rig().backend()->finishLoading();
+        QCOMPARE(rig().backend()->calls.last(), QStringLiteral("seek:60000"));
+    }
+
+    void pausingASongUpdatesTheListWhenYouGoBack()
+    {
+        startFirstSong();
+        rig().backend()->pos = 100000;
+        rig().clickNamed("playerPlay");
+        QTRY_VERIFY(!rig().client->wantPlay());
+        rig().clickNamed("playerBack");
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QTRY_VERIFY(rig().placeShown(0));
+    }
+
+    void holdingASongAsksAndKeepKeepsIt()
+    {
+        rig().holdRow("libraryList", 1);
+        QCOMPARE(rig().viewName(), QStringLiteral("delete"));
+        // The hold did not also start the song.
+        QVERIFY(!rig().backend()->calls.contains("play"));
+        QCOMPARE(rig().text("deleteSong"), QStringLiteral("Song B"));
+        QVERIFY(rig().text("deleteDetail").contains("MB"));
+
+        rig().clickNamed("deleteKeep");
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QVERIFY(QFile::exists(rig().trackPath(1)));
+        QCOMPARE(rig().item("libraryList")->property("count").toInt(), 3);
+
+        rig().holdRow("libraryList", 1);
+        QCOMPARE(rig().viewName(), QStringLiteral("delete"));
+        rig().clickNamed("deleteBack");
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QVERIFY(QFile::exists(rig().trackPath(1)));
+    }
+
+    void theDeletePageNamesWhereTheSongWasLeft()
+    {
+        QVERIFY(rig().music->places->save(rig().trackPath(2), 3725000, 7200000));
+        rig().library->reloadResume();
+        rig().holdRow("libraryList", 2);
+        QCOMPARE(rig().viewName(), QStringLiteral("delete"));
+        QVERIFY(rig().text("deleteDetail").endsWith("Stopped at 1:02:05"));
+    }
+
+    void deletingASongRemovesTheFileTheEntryAndTheRow()
+    {
+        const QString doomed = rig().trackPath(1);
+        QVERIFY(rig().music->places->save(doomed, 60000, 240000));
+        rig().library->reloadResume();
+
+        rig().holdRow("libraryList", 1);
+        rig().clickNamed("deleteConfirm");
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QTRY_COMPARE(rig().item("libraryList")->property("count").toInt(), 2);
+        QVERIFY(!QFile::exists(doomed));
+        QCOMPARE(rig().music->places->resumeMs(doomed), 0LL);
+        QVERIFY(!rig().library->resume().contains(doomed));
+        QCOMPARE(rig().library->tracks().size(), 2);
+    }
+
+    void deletingTheSongThatPlaysStopsTheMusic()
+    {
+        startFirstSong();
+        const QString playing = rig().trackPath(0);
+        rig().clickNamed("playerBack");
+        QTRY_VERIFY(rig().item("libraryNowPlaying")->isVisible());
+
+        rig().holdRow("libraryList", 0);
+        QCOMPARE(rig().viewName(), QStringLiteral("delete"));
+        rig().clickNamed("deleteConfirm");
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QTRY_VERIFY(!rig().item("libraryNowPlaying")->isVisible());
+        QVERIFY(!QFile::exists(playing));
+        QVERIFY(!rig().client->wantPlay());
+        QVERIFY(rig().client->path().isEmpty());
+        QVERIFY(!rig().backend()->hasSource());
+        QTRY_COMPARE(rig().item("libraryList")->property("count").toInt(), 2);
+    }
+
     void everyControlIsBigAndOutsideTheShellGestureBand()
     {
         // At least 44 px wide and tall (the item is the touch box), and the
@@ -517,6 +667,17 @@ private slots:
         const QPointF uploadBack = rig().item("uploadBack")->mapToScene(QPointF(0, 0));
         QVERIFY(uploadBack.x() >= edge);
         QVERIFY(uploadBack.y() >= edge);
+
+        rig().clickNamed("uploadBack");
+        rig().holdRow("libraryList", 0);
+        QCOMPARE(rig().viewName(), QStringLiteral("delete"));
+        checkPills({"deleteBack", "deleteKeep", "deleteConfirm"});
+        const QPointF deleteBack = rig().item("deleteBack")->mapToScene(QPointF(0, 0));
+        QVERIFY(deleteBack.x() >= edge);
+        QVERIFY(deleteBack.y() >= edge);
+        // Both choices are on screen without scrolling.
+        QQuickItem *confirm = rig().item("deleteConfirm");
+        QVERIFY(confirm->mapToScene(QPointF(0, confirm->height())).y() <= 360);
     }
 
     void theServiceReportsTheUploadAndDoesNotQuitWhileItRuns()

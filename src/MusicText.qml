@@ -52,6 +52,17 @@ QtObject {
     readonly property string uploadStop: tr(qsTrId("id-music-upload-stop"), "id-music-upload-stop", "Stop")
     //% "Try again"
     readonly property string uploadRetry: tr(qsTrId("id-music-upload-retry"), "id-music-upload-retry", "Try again")
+    //% "Delete song?"
+    readonly property string deleteTitle: tr(qsTrId("id-music-delete-title"), "id-music-delete-title", "Delete song?")
+    //% "It is removed from the watch for good."
+    readonly property string deleteNote: tr(qsTrId("id-music-delete-note"), "id-music-delete-note",
+                                            "It is removed from the watch for good.")
+    //% "Keep"
+    readonly property string deleteKeep: tr(qsTrId("id-music-delete-keep"), "id-music-delete-keep", "Keep")
+    //% "Delete"
+    readonly property string deleteConfirm: tr(qsTrId("id-music-delete-confirm"), "id-music-delete-confirm", "Delete")
+    //% "Stopped at %1"
+    readonly property string deletePlace: tr(qsTrId("id-music-delete-place"), "id-music-delete-place", "Stopped at %1")
 
     function uploadErrorText(code) {
         switch (code) {

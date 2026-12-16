@@ -1,6 +1,7 @@
 #include "uploadserver.h"
 
 #include "musiclibrary.h"
+#include "musicstorage.h"
 #include "uploadpage.h"
 
 #include <QCollator>
@@ -14,7 +15,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
-#include <QStorageInfo>
 #include <QTcpSocket>
 #include <QTimer>
 #include <QUrl>
@@ -301,7 +301,7 @@ private:
                                      {QStringLiteral("files"), array},
                                      {QStringLiteral("used"), used},
                                      {QStringLiteral("quota"),
-                                      m_server->m_quota}});
+                                      m_server->effectiveQuota(used)}});
     }
 
     void upload(const QString &name)
@@ -347,10 +347,12 @@ private:
                   tr("The watch holds as many songs as it can show."));
             return;
         }
-        const QStorageInfo storage(m_server->m_directory);
-        if (storage.isValid() &&
-            storage.bytesAvailable() < m_contentLength + m_server->m_freeMargin) {
-            reply(507, "disk-full", tr("The watch storage is full."));
+        // The old file stays until the new one is complete, so both count
+        // against the free space.
+        const qint64 free = m_server->m_freeBytes();
+        if (free >= 0 && free < m_contentLength + m_server->m_reserve) {
+            reply(507, "disk-full",
+                  tr("The watch keeps free space for its system and data."));
             return;
         }
 
@@ -518,8 +520,10 @@ private:
 
 UploadServer::UploadServer(const QString &directory, qint64 quotaBytes,
                            QObject *parent)
-    : QObject(parent), m_directory(directory), m_quota(quotaBytes)
+    : QObject(parent), m_directory(directory), m_quota(quotaBytes),
+      m_reserve(MusicStorage::kReserveBytes)
 {
+    m_freeBytes = [this] { return MusicStorage::freeBytes(m_directory); };
     connect(&m_server, &QTcpServer::newConnection, this,
             &UploadServer::onNewConnection);
 }
@@ -527,6 +531,11 @@ UploadServer::UploadServer(const QString &directory, qint64 quotaBytes,
 UploadServer::~UploadServer()
 {
     stop();
+}
+
+qint64 UploadServer::effectiveQuota(qint64 used) const
+{
+    return MusicStorage::limitBytes(m_quota, used, m_freeBytes(), m_reserve);
 }
 
 bool UploadServer::start(quint16 port)

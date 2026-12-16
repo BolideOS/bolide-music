@@ -12,18 +12,22 @@
 #   BOLIDE_ADB_SERIAL    adb serial of the watch (default: the only device)
 #   BOLIDE_MUSIC_KBPS    MP3 bitrate in kbit/s (default 96)
 #   BOLIDE_MUSIC_QUOTA_MB  library size limit in MiB (default 1024, the app's)
+#   BOLIDE_MUSIC_RESERVE_MB  free space the watch always keeps for its system,
+#                          sensor data and logs, in MiB (default 1024)
 set -euo pipefail
 
 MUSIC_DIR=/home/ceres/Music
 KBPS=${BOLIDE_MUSIC_KBPS:-96}
 QUOTA_MB=${BOLIDE_MUSIC_QUOTA_MB:-1024}
+RESERVE_MB=${BOLIDE_MUSIC_RESERVE_MB:-1024}
 SERIAL=${BOLIDE_ADB_SERIAL:-}
 
 adbw() {
+    # adb reads stdin, which would swallow the song list the push loop reads.
     if [ -n "$SERIAL" ]; then
-        adb -s "$SERIAL" "$@"
+        adb -s "$SERIAL" "$@" </dev/null
     else
-        adb "$@"
+        adb "$@" </dev/null
     fi
 }
 
@@ -44,6 +48,12 @@ used_bytes() {
 
 prepare_dir() {
     adbw shell "mkdir -p '$MUSIC_DIR' && chown ceres:ceres '$MUSIC_DIR'" >/dev/null
+}
+
+# Free bytes on the watch's storage, or nothing when it cannot be read.
+free_bytes() {
+    adbw shell "df -Pk '$MUSIC_DIR' | tail -n 1" | tr -d '\r' |
+        awk 'NF >= 4 && $4 ~ /^[0-9]+$/ { print $4 * 1024 }'
 }
 
 # Letters, digits, space and a few marks only: the name is used inside quoted
@@ -73,8 +83,11 @@ cmd_push() {
     need adb
     prepare_dir
     local quota=$((QUOTA_MB * 1024 * 1024))
-    local used
+    local reserve=$((RESERVE_MB * 1024 * 1024))
+    local used free
     used=$(used_bytes)
+    free=$(free_bytes)
+    [ -n "$free" ] || die "cannot read the free space on the watch"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     local pushed=0 skipped=0 src base name out size
@@ -95,9 +108,16 @@ cmd_push() {
             skipped=$((skipped + 1))
             continue
         fi
+        if [ $((free - size)) -lt "$reserve" ]; then
+            echo "full: $name would leave the watch under its ${RESERVE_MB} MiB of free space for the system" >&2
+            rm -f "$out"
+            skipped=$((skipped + 1))
+            continue
+        fi
         adbw push "$out" "$MUSIC_DIR/$name" >/dev/null
         adbw shell "chown ceres:ceres '$MUSIC_DIR/$name'" >/dev/null
         used=$((used + size))
+        free=$((free - size))
         pushed=$((pushed + 1))
         printf 'added   %s (%d KiB)\n' "$name" $((size / 1024))
         rm -f "$out"

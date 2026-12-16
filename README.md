@@ -12,6 +12,17 @@ the computer.
 - The app lists the songs in `~/Music` on the watch (and one level of folders).
   Tap a song to play it. The bar at the bottom shows the current song; tap its
   title to open the player, or the round button to pause.
+- The watch remembers where you stopped in **each song**, so several
+  audiobooks can be picked up where you left off. A thin bar under a song's
+  title shows how far you got. Tapping the song continues from there; next,
+  previous and the end of a song start the next one from the beginning. The
+  place is saved when you pause, change song, seek, close the player, and every
+  30 seconds while playing. Less than 5 seconds in, or within 5 seconds of the
+  end, is not kept; a song replaced by a different file starts over. Only the
+  200 most recent places are remembered.
+- **Hold a song** in the list (about a second) to delete it from the watch. A
+  page shows the song, its size and where you stopped and asks Keep or Delete.
+  Deleting the song that is playing stops the music. Delete cannot be undone.
 - The speaker button in the top-right opens "Play on": the watch speaker or a
   paired Bluetooth speaker. Pairing is done in Settings. If Bluetooth is off,
   turn it on in the quick panel.
@@ -46,8 +57,9 @@ or delete songs. New songs show up in the list as soon as they are saved.
   local network, so use a network you trust.
 - Airplane mode wins: with airplane on, the page does not start and the screen
   says so. Wi-Fi is turned off again afterwards unless it was already on.
-- Uploads stop at the library limit (1 GiB) and when the storage is nearly
-  full; a rejected file is reported in the browser, never half-saved. Songs
+- Uploads stop at the library limit (1 GiB) and whenever they would leave less
+  than 1 GiB free on the watch for the system, sensor data and logs; a
+  rejected file is reported in the browser, never half-saved. Songs
   are written to a temporary file and renamed when complete.
 - To save battery the page stops by itself after 5 minutes without a request,
   or after 30 minutes at most, and holds a short powerd wake lease only while
@@ -67,9 +79,17 @@ tools/bolide-music-push clear
 Songs are converted to 96 kbit/s stereo MP3 (about 0.7 MB per minute, so
 1 GiB holds about 24 hours). `BOLIDE_MUSIC_KBPS` changes the bitrate;
 `BOLIDE_ADB_SERIAL` selects the watch. The upload stops before the library
-passes its limit (1 GiB by default, `BOLIDE_MUSIC_QUOTA_MB`). Songs that are
-already on the watch and over the limit are shown with a notice but never
-deleted automatically.
+passes its limit (1 GiB by default, `BOLIDE_MUSIC_QUOTA_MB`) and before it
+would leave less than the reserve free on the watch (1 GiB by default,
+`BOLIDE_MUSIC_RESERVE_MB`). Songs that are already on the watch and over the
+limit are shown with a notice but never deleted automatically.
+
+### Space
+
+Music never takes the space the system needs. The limit is the smaller of the
+1 GiB library cap and what is left after keeping 1 GiB free for the system,
+sensor data and logs, so on a fuller watch the limit shrinks. The service,
+the upload page and the cable tool all use the same rule.
 
 The watch plays mp3, flac, ogg and wav. It cannot decode Opus, AAC or webm, so
 convert those first (the cable tool does this for you).
@@ -155,8 +175,18 @@ Verified on the watch:
   With a speaker connected and a song playing, turning airplane on took
   Bluetooth down within 3 s, disconnected the speaker and stopped playback
   (checked from the service state, not by ear).
+- Per-file resume, checked over D-Bus: a position is saved on pause and seek,
+  survives a service restart, resumes after a cold and a warm start, and is
+  cleared at the natural end of a song. A parked song still shows its length.
+  Deleting a song and the free-space reserve behave as described above. The
+  user saw the progress bars under left-off songs in the library list.
+- The Now Playing card in the Glances list shows the loaded song and
+  Playing/Paused, and a tap on it opens Songs (checked with injected touches).
+  The launcher plugin `006-glances.qml` is installed as a file next to the
+  shell binary, so a hand-pushed shell build must push it too.
 
 Not yet verified on the watch: the Wi-Fi upload page (the watch has not yet
 been seen to join a network), playback on the watch speaker (audibility),
-renewal of the audio lease past five minutes, the library list,
-next/previous and the volume buttons.
+renewal of the audio lease past five minutes, resuming a left-off song and the
+hold-to-delete page as the user sees them, next/previous and the volume
+buttons.

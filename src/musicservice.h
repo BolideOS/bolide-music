@@ -49,6 +49,8 @@ public slots:
     Q_SCRIPTABLE QString SetOutput(const QString &selected);
     Q_SCRIPTABLE QString RefreshDevices();
     Q_SCRIPTABLE QString ReleaseAudio();
+    // Deletes a song from the watch. The state's "libraryRevision" changes.
+    Q_SCRIPTABLE QString DeleteTrack(const QString &path);
     Q_SCRIPTABLE QString StartUpload();
     Q_SCRIPTABLE QString StopUpload();
 

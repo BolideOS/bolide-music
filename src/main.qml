@@ -28,8 +28,14 @@ Application {
     centerColor: "#1B1033"
     outerColor: "#07030F"
 
-    // library | player | output | upload
+    // library | player | output | upload | delete
     property string view: "library"
+
+    // The song the delete page asks about.
+    property string deletePath: ""
+    property string deleteName: ""
+    property string deleteSize: ""
+    property real deletePlace: 0
 
     readonly property var tracks: musicLibrary.tracks
     readonly property int index: {
@@ -59,6 +65,14 @@ Application {
     property bool firstState: true
     property string lastPath: ""
     property int lastRevision: 0
+    property int lastSaved: 0
+    property int lastLibrary: 0
+
+    // The list shows where each song was left whenever it comes into view.
+    onViewChanged: {
+        if (view === "library")
+            musicLibrary.reloadResume()
+    }
 
     Connections {
         target: musicClient
@@ -75,17 +89,41 @@ Application {
                 else if (path !== "" && app.view === "library")
                     app.view = "player"
                 app.lastRevision = musicClient.uploadRevision
+                app.lastSaved = musicClient.savedRevision
+                app.lastLibrary = musicClient.libraryRevision
             } else if (path === "" && app.lastPath !== "" && app.view === "player") {
                 // The service restarted and forgot the song: nothing to show.
                 app.view = "library"
             }
             app.lastPath = path
-            if (musicClient.uploadRevision !== app.lastRevision) {
-                // A song was added or deleted from the browser.
+            if (musicClient.uploadRevision !== app.lastRevision
+                    || musicClient.libraryRevision !== app.lastLibrary) {
+                // A song was added or deleted.
                 app.lastRevision = musicClient.uploadRevision
+                app.lastLibrary = musicClient.libraryRevision
                 musicLibrary.refresh()
             }
+            if (musicClient.savedRevision !== app.lastSaved) {
+                app.lastSaved = musicClient.savedRevision
+                musicLibrary.reloadResume()
+            }
         }
+    }
+
+    function askDelete(i) {
+        var track = tracks[i]
+        var place = musicLibrary.resume[track.path]
+        deletePath = track.path
+        deleteName = track.title
+        deleteSize = musicLibrary.formatBytes(track.size)
+        deletePlace = place === undefined ? 0 : place.pos
+        view = "delete"
+    }
+
+    function confirmDelete() {
+        musicClient.deleteTrack(deletePath)
+        deletePath = ""
+        view = "library"
     }
 
     function openUpload() {
@@ -146,12 +184,14 @@ Application {
             playing: musicClient.wantPlay
             usage: musicLibrary.usageText
             overQuota: musicLibrary.overQuota
+            resume: musicLibrary.resume
             outputIcon: app.bluetoothOutput ? "ios-bluetooth" : "ios-volume-up"
             onTrackChosen: {
                 if (index !== app.index || !musicClient.wantPlay)
                     app.playIndex(index)
                 app.view = "player"
             }
+            onTrackHeld: app.askDelete(index)
             onPlayToggled: musicClient.toggle()
             onNowPlayingClicked: app.view = "player"
             onOutputClicked: app.openOutput()
@@ -207,6 +247,21 @@ Application {
                 onBackClicked: app.view = "library"
                 onStopClicked: app.stopUpload()
                 onRetryClicked: musicClient.startUpload()
+            }
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: app.view === "delete"
+            visible: active
+            sourceComponent: DeleteView {
+                style: musicStyle
+                words: musicWords
+                songTitle: app.deleteName
+                sizeText: app.deleteSize
+                placeMs: app.deletePlace
+                onBackClicked: app.view = "library"
+                onDeleteClicked: app.confirmDelete()
             }
         }
     }

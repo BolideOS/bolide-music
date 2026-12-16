@@ -15,6 +15,7 @@
 #include "musicplayer.h"
 #include "musicservice.h"
 #include "powerdaudiolease.h"
+#include "resumestore.h"
 
 namespace {
 
@@ -38,12 +39,15 @@ struct Rig
     std::unique_ptr<FakeBackend> backend;
     std::unique_ptr<MusicPlayer> player;
     std::unique_ptr<MusicService> service;
+    std::unique_ptr<ResumeStore> places;
     QStringList paths;
 
     Rig()
     {
-        for (const QString &name : {"Song A", "Song B", "Song C"})
+        for (const QString &name : {"Song A", "Song B", "Song C"}) {
             paths.append(dir.filePath(QStringLiteral("music/%1.mp3").arg(name)));
+            writeFile(paths.last(), QByteArray(4096, 'x'));
+        }
         writeFile(dir.filePath("pactl/sinks"),
                   "0\tsink.primary_output\tmodule-droid-card\ts16le 2ch 48000Hz\tSUSPENDED\n");
         writeFile(dir.filePath("pactl/up"), "x");
@@ -55,9 +59,14 @@ struct Rig
         session.reset(new AudioSession(lease.get(), output.get()));
         backend.reset(new FakeBackend);
         player.reset(new MusicPlayer(session.get(), output.get(), backend.get()));
+        places.reset(new ResumeStore(stateFile(), musicDir()));
+        player->setResumeStore(places.get());
+        player->setMusicDirectory(musicDir());
         service.reset(new MusicService(player.get()));
     }
 
+    QString musicDir() const { return dir.filePath("music"); }
+    QString stateFile() const { return dir.filePath("state/positions.json"); }
     QVariantMap state() const { return player->snapshot(); }
     bool wantPlay() const { return state().value("wantPlay").toBool(); }
     QString notice() const { return state().value("notice").toString(); }
@@ -297,6 +306,241 @@ private slots:
         changed.clear();
         rig().player->chooseOutput(QStringLiteral("C8:24:78:B6:4D:20"));
         QVERIFY(changed.isEmpty());
+    }
+
+    // --- where each song was left ------------------------------------------
+
+    void aPausedSongIsKeptAndChoosingItAgainResumesThere()
+    {
+        startFirstSong();
+        const int before = rig().state().value("savedRevision").toInt();
+        rig().backend->pos = 42000;
+        rig().player->toggle();
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 42000LL);
+        QVERIFY(rig().state().value("savedRevision").toInt() > before);
+
+        // Another song, then back: the first picks up at 0:42.
+        rig().player->playQueue(rig().paths, 1);
+        QCOMPARE(rig().source(), rig().paths.at(1));
+        rig().backend->finishLoading();
+        QVERIFY(!rig().backend->calls.contains("seek:42000"));
+        rig().player->playQueue(rig().paths, 0);
+        QCOMPARE(rig().source(), rig().paths.at(0));
+        rig().backend->finishLoading();
+        QCOMPARE(rig().backend->calls.last(), QStringLiteral("seek:42000"));
+    }
+
+    void aParkedSongStillShowsItsLength()
+    {
+        startFirstSong();
+        rig().backend->pos = 42000;
+        rig().player->releaseAudio();
+        QCOMPARE(rig().state().value("position").toLongLong(), 42000LL);
+        QCOMPARE(rig().state().value("duration").toLongLong(), 200000LL);
+    }
+
+    void aSeekTheDecoderDroppedIsAskedAgainUntilItTakes()
+    {
+        startFirstSong();
+        rig().backend->pos = 62000;
+        rig().player->toggle();
+        rig().backend->calls.clear();
+
+        rig().player->playQueue(rig().paths, 0);
+        rig().backend->finishLoading();
+        QCOMPARE(rig().backend->calls.count(QStringLiteral("seek:62000")), 1);
+
+        // The decoder was not ready and ignored it: the song still reads 0.
+        rig().backend->pos = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(
+            rig().backend->calls.count(QStringLiteral("seek:62000")), 2, 3000);
+
+        // Once it took, nothing more is sent.
+        const int sent = rig().backend->calls.size();
+        QTest::qWait(1000);
+        QCOMPARE(rig().backend->calls.size(), sent);
+    }
+
+    void placesSurviveARestartOfTheService()
+    {
+        startFirstSong();
+        rig().backend->pos = 70000;
+        rig().player->releaseAudio();
+
+        const ResumeStore reopened(rig().stateFile(), rig().musicDir());
+        QCOMPARE(reopened.resumeMs(rig().paths.at(0)), 70000LL);
+
+        // The new service resumes a song chosen from the list.
+        rig().player->playQueue(rig().paths, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(rig().session->state() == AudioSession::Ready, 8000);
+        rig().backend->finishLoading();
+        QCOMPARE(rig().backend->calls.last(), QStringLiteral("seek:70000"));
+    }
+
+    void thePlaceIsNotLostWhileTheDecoderStillReadsZero()
+    {
+        QVERIFY(rig().places->save(rig().paths.at(0), 90000, 200000));
+        startFirstSong();
+        // The seek to 1:30 has not happened yet: the decoder reads 0.
+        rig().player->toggle();
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 90000LL);
+
+        // Once playback has caught up, the real place is saved.
+        rig().player->toggle();
+        rig().backend->pos = 95000;
+        rig().player->toggle();
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 95000LL);
+    }
+
+    void aPlayingSongIsSavedOnATimerWithoutNotifyingTheApp()
+    {
+        rig().player->setSaveIntervalMs(80);
+        startFirstSong();
+        const int revision = rig().state().value("savedRevision").toInt();
+        rig().backend->pos = 80000;
+        QTRY_COMPARE_WITH_TIMEOUT(rig().places->resumeMs(rig().paths.at(0)), 80000LL, 2000);
+        QCOMPARE(rig().state().value("savedRevision").toInt(), revision);
+
+        // Nothing is saved while paused.
+        rig().player->toggle();
+        rig().backend->pos = 120000;
+        QTest::qWait(250);
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 80000LL);
+    }
+
+    void startsOfSongsAndEndsOfSongsAreNotKept()
+    {
+        startFirstSong();
+        rig().backend->pos = 3000;
+        rig().player->toggle();
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 0LL);
+
+        QVERIFY(rig().places->save(rig().paths.at(0), 60000, 200000));
+        rig().player->toggle();
+        rig().backend->pos = 198000;
+        rig().player->toggle();
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 0LL);
+    }
+
+    void aSongThatPlayedToTheEndStartsOverAndTheNextOneStartsAtTheBeginning()
+    {
+        QVERIFY(rig().places->save(rig().paths.at(0), 60000, 200000));
+        QVERIFY(rig().places->save(rig().paths.at(1), 33000, 200000));
+        startFirstSong();
+        rig().backend->finishLoading();
+        QCOMPARE(rig().backend->calls.last(), QStringLiteral("seek:60000"));
+
+        rig().backend->calls.clear();
+        rig().backend->reachEnd();
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 0LL);
+        // Moving on by itself starts at the beginning, not at the old place.
+        QCOMPARE(rig().source(), rig().paths.at(1));
+        rig().backend->finishLoading();
+        QVERIFY(!rig().backend->calls.join(' ').contains("seek"));
+
+        // So do next and previous.
+        rig().player->next();
+        rig().backend->pos = 0;
+        rig().player->previous();
+        QCOMPARE(rig().path(), rig().paths.at(1));
+        rig().backend->finishLoading();
+        QVERIFY(!rig().backend->calls.join(' ').contains("seek"));
+    }
+
+    void seekingKeepsThePlaceAtOnce()
+    {
+        startFirstSong();
+        rig().player->seekFraction(0.25);
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 50000LL);
+        rig().player->seekFraction(0.5);
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 100000LL);
+        // A backward seek is kept too.
+        rig().player->seekFraction(0.1);
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 20000LL);
+    }
+
+    void aReplacedFileDoesNotInheritTheOldPlace()
+    {
+        QVERIFY(rig().places->save(rig().paths.at(0), 60000, 200000));
+        writeFile(rig().paths.at(0), QByteArray(9999, 'y'));
+        rig().player->playQueue(rig().paths, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(rig().backend->calls.contains("play"), 8000);
+        rig().backend->finishLoading();
+        QVERIFY(!rig().backend->calls.join(' ').contains("seek"));
+    }
+
+    // --- deleting songs ------------------------------------------------------
+
+    void deletingTheSongThatPlaysStopsItAndForgetsIt()
+    {
+        QVERIFY(rig().places->save(rig().paths.at(0), 60000, 200000));
+        startFirstSong();
+        const int revision = rig().state().value("libraryRevision").toInt();
+
+        QVERIFY(rig().player->deleteTrack(rig().paths.at(0)));
+        QVERIFY(!QFile::exists(rig().paths.at(0)));
+        QCOMPARE(rig().places->resumeMs(rig().paths.at(0)), 0LL);
+        QVERIFY(!rig().wantPlay());
+        QVERIFY(!rig().backend->hasSource());
+        QVERIFY(rig().path().isEmpty());
+        QCOMPARE(rig().session->state(), AudioSession::Idle);
+        QVERIFY(rig().player->idle());
+        QCOMPARE(rig().state().value("libraryRevision").toInt(), revision + 1);
+    }
+
+    void deletingAnotherSongKeepsTheCurrentOneAndItsQueuePosition()
+    {
+        rig().player->playQueue(rig().paths, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(rig().backend->calls.contains("play"), 8000);
+
+        // A song earlier in the queue goes: "Song B" is now index 0.
+        QVERIFY(rig().player->deleteTrack(rig().paths.at(0)));
+        QCOMPARE(rig().path(), rig().paths.at(1));
+        QVERIFY(rig().wantPlay());
+        rig().player->next();
+        QCOMPARE(rig().path(), rig().paths.at(2));
+        rig().player->previous();
+        QCOMPARE(rig().path(), rig().paths.at(1));
+    }
+
+    void anEmptyAlbumFolderGoesWithItsLastSong()
+    {
+        const QString album = rig().dir.filePath("music/Album");
+        const QString one = album + "/one.mp3";
+        const QString two = album + "/two.mp3";
+        writeFile(one, QByteArray(10, 'x'));
+        writeFile(two, QByteArray(10, 'x'));
+        QVERIFY(rig().player->deleteTrack(one));
+        QVERIFY(QDir(album).exists());
+        QVERIFY(rig().player->deleteTrack(two));
+        QVERIFY(!QDir(album).exists());
+        QVERIFY(QDir(rig().musicDir()).exists());
+    }
+
+    void onlySongsInTheMusicFolderCanBeDeleted()
+    {
+        writeFile(rig().dir.filePath("outside.mp3"), QByteArray(10, 'x'));
+        writeFile(rig().dir.filePath("music/notes.txt"), QByteArray(10, 'x'));
+        writeFile(rig().dir.filePath("music/a/b/deep.mp3"), QByteArray(10, 'x'));
+
+        QVERIFY(!rig().player->deleteTrack(rig().dir.filePath("outside.mp3")));
+        QVERIFY(!rig().player->deleteTrack(rig().dir.filePath("music/../outside.mp3")));
+        QVERIFY(!rig().player->deleteTrack(rig().dir.filePath("music/notes.txt")));
+        QVERIFY(!rig().player->deleteTrack(rig().dir.filePath("music/a/b/deep.mp3")));
+        QVERIFY(!rig().player->deleteTrack(rig().musicDir()));
+        QVERIFY(!rig().player->deleteTrack(QString()));
+        QVERIFY(QFile::exists(rig().dir.filePath("outside.mp3")));
+        QVERIFY(QFile::exists(rig().dir.filePath("music/notes.txt")));
+        QVERIFY(QFile::exists(rig().dir.filePath("music/a/b/deep.mp3")));
+        QCOMPARE(rig().state().value("libraryRevision").toInt(), 0);
+    }
+
+    void theServiceDeletesATrackOverTheBus()
+    {
+        const QJsonObject after = QJsonDocument::fromJson(
+            rig().service->DeleteTrack(rig().paths.at(2)).toUtf8()).object();
+        QVERIFY(!QFile::exists(rig().paths.at(2)));
+        QCOMPARE(after.value("libraryRevision").toInt(), 1);
     }
 
     void theServiceReportsTheStateAsJson()

@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include "musiclibrary.h"
+#include "resumestore.h"
 
 class TstMusicLibrary : public QObject
 {
@@ -71,6 +72,152 @@ private slots:
         MusicLibrary roomy(dir.path(), 5000);
         roomy.refresh();
         QVERIFY(!roomy.overQuota());
+    }
+
+    void theFreeSpaceReserveShrinksTheLimit()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        touch(dir.filePath("one.mp3"), 600);
+
+        MusicLibrary library(dir.path(), 5000, 1000);
+        qint64 free = 1300;
+        library.setFreeBytesProvider([&free] { return free; });
+        library.refresh();
+        QCOMPARE(library.quotaBytes(), qint64(900));
+        QVERIFY(!library.overQuota());
+
+        free = 5000;
+        library.refresh();
+        QCOMPARE(library.quotaBytes(), qint64(4600));
+
+        // Songs already there are never counted as over a shrunken limit
+        // just because the system took some of the space.
+        free = 200;
+        library.refresh();
+        QCOMPARE(library.quotaBytes(), qint64(600));
+        QVERIFY(!library.overQuota());
+
+        free = -1;
+        library.refresh();
+        QCOMPARE(library.quotaBytes(), qint64(5000));
+    }
+
+    void keepsOnlyRealPlacesInTheStore()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        touch(dir.filePath("music/book.mp3"), 100);
+        touch(dir.filePath("music/Album/ch1.mp3"), 100);
+        const QString book = dir.filePath("music/book.mp3");
+        const QString file = dir.filePath("state/positions.json");
+
+        ResumeStore store(file, dir.filePath("music"));
+        // The first and last seconds count as not started / finished.
+        QVERIFY(!store.save(book, 4000, 600000));
+        QCOMPARE(store.count(), 0);
+        QVERIFY(store.save(book, 300000, 600000));
+        QVERIFY(!store.save(book, 300000, 600000));
+        QCOMPARE(store.resumeMs(book), qint64(300000));
+        QVERIFY(store.save(book, 598000, 600000));
+        QCOMPARE(store.resumeMs(book), qint64(0));
+        QCOMPARE(store.count(), 0);
+
+        // Outside the music folder nothing is kept.
+        touch(dir.filePath("other.mp3"), 100);
+        QVERIFY(!store.save(dir.filePath("other.mp3"), 60000, 600000));
+        QVERIFY(!store.save(dir.filePath("music/../other.mp3"), 60000, 600000));
+
+        QVERIFY(store.save(book, 120000, 600000));
+        QVERIFY(store.save(dir.filePath("music/Album/ch1.mp3"), 30000, 90000));
+
+        // A new store reads the same file; the app's view lists absolute paths.
+        const ResumeStore again(file, dir.filePath("music"));
+        QCOMPARE(again.resumeMs(book), qint64(120000));
+        const QVariantMap all = ResumeStore::readAll(file, dir.filePath("music"));
+        QCOMPARE(all.size(), 2);
+        QCOMPARE(all.value(dir.filePath("music/Album/ch1.mp3")).toMap().value("fraction").toDouble(),
+                 30000.0 / 90000.0);
+
+        // A file replaced by another one with the same name starts over.
+        touch(book, 250);
+        QCOMPARE(again.resumeMs(book), qint64(0));
+        QCOMPARE(ResumeStore::readAll(file, dir.filePath("music")).size(), 1);
+    }
+
+    void theStoreForgetsDeletedFilesAndKeepsTheNewestPlaces()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath("positions.json");
+        touch(dir.filePath("music/gone.mp3"), 10);
+        {
+            ResumeStore store(file, dir.filePath("music"));
+            QVERIFY(store.save(dir.filePath("music/gone.mp3"), 60000, 600000));
+        }
+        QVERIFY(QFile::remove(dir.filePath("music/gone.mp3")));
+        const ResumeStore reopened(file, dir.filePath("music"));
+        QCOMPARE(reopened.count(), 0);
+
+        ResumeStore many(dir.filePath("many.json"), dir.filePath("music"));
+        for (int i = 0; i < ResumeStore::kMaxEntries + 20; ++i) {
+            const QString path = dir.filePath(QStringLiteral("music/b%1.mp3").arg(i));
+            touch(path, 10 + i);
+            QVERIFY(many.save(path, 60000, 600000));
+        }
+        QCOMPARE(many.count(), int(ResumeStore::kMaxEntries));
+
+        // A damaged file is an empty store, not a crash.
+        QFile bad(dir.filePath("bad.json"));
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write("{not json");
+        bad.close();
+        QCOMPARE(ResumeStore(dir.filePath("bad.json"), dir.filePath("music")).count(), 0);
+    }
+
+    void theLibraryShowsSavedPlacesAndReloadsThem()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        touch(dir.filePath("music/a.mp3"), 100);
+        touch(dir.filePath("music/b.mp3"), 100);
+        const QString file = dir.filePath("positions.json");
+
+        MusicLibrary library(dir.filePath("music"), 100000);
+        library.setResumeFile(file);
+        library.refresh();
+        QVERIFY(library.resume().isEmpty());
+
+        ResumeStore store(file, dir.filePath("music"));
+        QVERIFY(store.save(dir.filePath("music/b.mp3"), 30000, 120000));
+        QSignalSpy spy(&library, &MusicLibrary::resumeChanged);
+        library.reloadResume();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(library.resume().value(dir.filePath("music/b.mp3")).toMap()
+                     .value("fraction").toDouble(), 0.25);
+        // Nothing changed: no signal.
+        library.reloadResume();
+        QCOMPARE(spy.count(), 1);
+    }
+
+    void onlySongsOneFolderDeepAreTracks()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        touch(dir.filePath("a.mp3"), 1);
+        touch(dir.filePath("Album/b.FLAC"), 1);
+        touch(dir.filePath("Album/Deep/c.mp3"), 1);
+        touch(dir.filePath("notes.txt"), 1);
+        touch(dir.filePath("../outside-bolide-test.mp3"), 1);
+
+        QVERIFY(MusicLibrary::isTrackPath(dir.path(), dir.filePath("a.mp3")));
+        QVERIFY(MusicLibrary::isTrackPath(dir.path(), dir.filePath("Album/b.FLAC")));
+        QVERIFY(!MusicLibrary::isTrackPath(dir.path(), dir.filePath("Album/Deep/c.mp3")));
+        QVERIFY(!MusicLibrary::isTrackPath(dir.path(), dir.filePath("notes.txt")));
+        QVERIFY(!MusicLibrary::isTrackPath(dir.path(), dir.filePath("Album")));
+        QVERIFY(!MusicLibrary::isTrackPath(dir.path(), dir.filePath("../outside-bolide-test.mp3")));
+        QVERIFY(!MusicLibrary::isTrackPath(dir.path(), QString()));
+        QFile::remove(dir.filePath("../outside-bolide-test.mp3"));
     }
 
     void capsTrackCount()

@@ -34,6 +34,10 @@ class MusicClient : public QObject
     Q_PROPERTY(QString uploadPin READ uploadPin NOTIFY changed)
     Q_PROPERTY(QString uploadError READ uploadError NOTIFY changed)
     Q_PROPERTY(int uploadRevision READ uploadRevision NOTIFY changed)
+    // Grow when a place is kept (savedRevision) or a song is deleted
+    // (libraryRevision): the app then reloads its list.
+    Q_PROPERTY(int savedRevision READ savedRevision NOTIFY changed)
+    Q_PROPERTY(int libraryRevision READ libraryRevision NOTIFY changed)
     Q_PROPERTY(qreal position READ position NOTIFY positionChanged)
     Q_PROPERTY(qreal duration READ duration NOTIFY positionChanged)
     // Set while the player is on screen: the position is then polled once a
@@ -61,6 +65,8 @@ public:
     QString uploadPin() const { return upload(QStringLiteral("pin")).toString(); }
     QString uploadError() const { return upload(QStringLiteral("error")).toString(); }
     int uploadRevision() const { return upload(QStringLiteral("revision"), 0).toInt(); }
+    int savedRevision() const { return m_state.value(QStringLiteral("savedRevision"), 0).toInt(); }
+    int libraryRevision() const { return m_state.value(QStringLiteral("libraryRevision"), 0).toInt(); }
     qreal position() const { return m_state.value(QStringLiteral("position"), 0).toReal(); }
     qreal duration() const { return m_state.value(QStringLiteral("duration"), 0).toReal(); }
     bool tracking() const { return m_tracking; }
@@ -78,6 +84,8 @@ public:
     Q_INVOKABLE void refreshDevices() { send(QStringLiteral("RefreshDevices")); }
     Q_INVOKABLE void startUpload() { send(QStringLiteral("StartUpload")); }
     Q_INVOKABLE void stopUpload() { send(QStringLiteral("StopUpload")); }
+    // Deletes a song from the watch for good.
+    Q_INVOKABLE void deleteTrack(const QString &path) { send(QStringLiteral("DeleteTrack"), {path}); }
 
 signals:
     void changed();

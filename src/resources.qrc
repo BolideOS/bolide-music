@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/">
+        <file>DeleteView.qml</file>
         <file>LibraryView.qml</file>
         <file>MusicStyle.qml</file>
         <file>MusicText.qml</file>

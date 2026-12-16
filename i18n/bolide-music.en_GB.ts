@@ -13,6 +13,31 @@
         <source>Bluetooth is off. Turn it on in the quick panel.</source>
         <translation>Bluetooth is off. Turn it on in the quick panel.</translation>
     </message>
+    <message id="id-music-delete-confirm">
+        <location filename="../src/MusicText.qml" line="62"/>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message id="id-music-delete-keep">
+        <location filename="../src/MusicText.qml" line="60"/>
+        <source>Keep</source>
+        <translation>Keep</translation>
+    </message>
+    <message id="id-music-delete-note">
+        <location filename="../src/MusicText.qml" line="58"/>
+        <source>It is removed from the watch for good.</source>
+        <translation>It is removed from the watch for good.</translation>
+    </message>
+    <message id="id-music-delete-place">
+        <location filename="../src/MusicText.qml" line="64"/>
+        <source>Stopped at %1</source>
+        <translation>Stopped at %1</translation>
+    </message>
+    <message id="id-music-delete-title">
+        <location filename="../src/MusicText.qml" line="56"/>
+        <source>Delete song?</source>
+        <translation>Delete song?</translation>
+    </message>
     <message id="id-music-empty-body">
         <location filename="../src/MusicText.qml" line="33"/>
         <source>Add songs over Wi-Fi from your computer.</source>

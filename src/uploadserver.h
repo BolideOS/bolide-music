@@ -8,6 +8,8 @@
 #include <QTcpServer>
 #include <QVector>
 
+#include <functional>
+
 // A small HTTP/1.1 server for adding and removing songs from a browser on the
 // same network. It serves one page and three PIN-protected endpoints:
 //
@@ -20,7 +22,7 @@
 // bodies, no keep-alive. Uploads are streamed to a hidden ".upload-*.part"
 // file and renamed over the target only when the whole body arrived, so the
 // library never sees a half-written song. The quota and the free disk space
-// are checked before the body is read.
+// above a reserve for the system are checked before the body is read.
 //
 // The X-Pin header is the only credential. It is a custom header, so a web
 // page on another origin cannot send it without a CORS preflight, which this
@@ -42,7 +44,6 @@ public:
     static constexpr int kMaxFailures = 5;
     static constexpr int kLockoutMs = 60000;
     static constexpr int kMaxNameBytes = 120;
-    static constexpr qint64 kFreeSpaceMarginBytes = 20LL * 1024 * 1024;
 
     UploadServer(const QString &directory, qint64 quotaBytes,
                  QObject *parent = nullptr);
@@ -52,7 +53,18 @@ public:
     QString pin() const { return m_pin; }
     void setIdleTimeoutMs(int ms) { m_idleTimeoutMs = ms; }
     void setLockoutMs(int ms) { m_lockoutMs = ms; }
-    void setFreeSpaceMarginBytes(qint64 bytes) { m_freeMargin = bytes; }
+    // Free space on the watch that uploads must leave alone (for the system,
+    // the sensor data and the logs).
+    void setReserveBytes(qint64 bytes) { m_reserve = bytes; }
+    // Replaces the free-space reading, which is the real file system's.
+    void setFreeBytesProvider(std::function<qint64()> provider)
+    {
+        m_freeBytes = std::move(provider);
+    }
+    // The most the songs may add up to right now: the quota, or less when the
+    // free space above the reserve would run out first. This is what the page
+    // shows as the size of the library.
+    qint64 effectiveQuota(qint64 used) const;
 
     // Listens on `port`, or on any free port when that one is taken. Removes
     // stale partial uploads first.
@@ -89,7 +101,8 @@ private:
 
     QString m_directory;
     qint64 m_quota;
-    qint64 m_freeMargin = kFreeSpaceMarginBytes;
+    qint64 m_reserve;
+    std::function<qint64()> m_freeBytes;
     int m_idleTimeoutMs = kIdleTimeoutMs;
     int m_lockoutMs = kLockoutMs;
     QString m_pin;
