@@ -5,8 +5,8 @@
     <name></name>
     <message id="id-app-launcher-name">
         <location filename="bolide-music.desktop.h" line="6"/>
-        <source>Music</source>
-        <translation>Music</translation>
+        <source>Songs</source>
+        <translation>Songs</translation>
     </message>
     <message id="id-music-bt-off">
         <location filename="../src/MusicText.qml" line="43"/>
@@ -75,8 +75,8 @@
     </message>
     <message id="id-music-title">
         <location filename="../src/MusicText.qml" line="29"/>
-        <source>Music</source>
-        <translation>Music</translation>
+        <source>Songs</source>
+        <translation>Songs</translation>
     </message>
 </context>
 </TS>

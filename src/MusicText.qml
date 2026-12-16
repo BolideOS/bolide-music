@@ -25,8 +25,8 @@ QtObject {
         return translated === id ? fallback : translated
     }
 
-    //% "Music"
-    readonly property string title: tr(qsTrId("id-music-title"), "id-music-title", "Music")
+    //% "Songs"
+    readonly property string title: tr(qsTrId("id-music-title"), "id-music-title", "Songs")
     //% "No music yet"
     readonly property string emptyTitle: tr(qsTrId("id-music-empty-title"), "id-music-empty-title", "No music yet")
     //% "Copy songs from your computer with bolide-music-push."
