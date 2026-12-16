@@ -1,0 +1,12 @@
+<RCC>
+    <qresource prefix="/">
+        <file>LibraryView.qml</file>
+        <file>MusicStyle.qml</file>
+        <file>MusicText.qml</file>
+        <file>OutputView.qml</file>
+        <file>PillButton.qml</file>
+        <file>PlayerView.qml</file>
+        <file>TapArea.qml</file>
+        <file>main.qml</file>
+    </qresource>
+</RCC>

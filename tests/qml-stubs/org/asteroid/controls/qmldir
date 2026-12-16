@@ -1,0 +1,5 @@
+module org.asteroid.controls
+singleton Dims 1.0 Dims.qml
+Application 1.0 Application.qml
+Label 1.0 Label.qml
+Icon 1.0 Icon.qml

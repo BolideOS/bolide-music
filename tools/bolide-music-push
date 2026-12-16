@@ -1,0 +1,146 @@
+#!/bin/bash
+# Copy music to a BolideOS watch over USB (adb). Songs are converted to a small
+# MP3 first, so the watch's limited storage holds hundreds of them, and the
+# upload stops before the watch library goes over its quota.
+#
+#   bolide-music-push push <file|dir>...   convert and upload
+#   bolide-music-push list                 songs on the watch and space used
+#   bolide-music-push remove <name>...     delete songs (names as shown by list)
+#   bolide-music-push clear                delete every song
+#
+# Environment:
+#   BOLIDE_ADB_SERIAL    adb serial of the watch (default: the only device)
+#   BOLIDE_MUSIC_KBPS    MP3 bitrate in kbit/s (default 96)
+#   BOLIDE_MUSIC_QUOTA_MB  library size limit in MiB (default 1024, the app's)
+set -euo pipefail
+
+MUSIC_DIR=/home/ceres/Music
+KBPS=${BOLIDE_MUSIC_KBPS:-96}
+QUOTA_MB=${BOLIDE_MUSIC_QUOTA_MB:-1024}
+SERIAL=${BOLIDE_ADB_SERIAL:-}
+
+adbw() {
+    if [ -n "$SERIAL" ]; then
+        adb -s "$SERIAL" "$@"
+    else
+        adb "$@"
+    fi
+}
+
+die() {
+    echo "bolide-music-push: $*" >&2
+    exit 1
+}
+
+need() {
+    command -v "$1" >/dev/null 2>&1 || die "$1 is required but not installed"
+}
+
+# Bytes used by the songs on the watch.
+used_bytes() {
+    adbw shell "[ -d '$MUSIC_DIR' ] && find '$MUSIC_DIR' -type f -exec stat -c %s {} + 2>/dev/null || true" |
+        tr -d '\r' | awk '{ s += $1 } END { print s + 0 }'
+}
+
+prepare_dir() {
+    adbw shell "mkdir -p '$MUSIC_DIR' && chown ceres:ceres '$MUSIC_DIR'" >/dev/null
+}
+
+# Letters, digits, space and a few marks only: the name is used inside quoted
+# shell commands on the watch and is shown as the track title.
+safe_name() {
+    printf '%s' "$1" | LC_ALL=C sed -e 's/[^A-Za-z0-9 ._(),-]/_/g'
+}
+
+list_audio() {
+    local item
+    for item in "$@"; do
+        if [ -d "$item" ]; then
+            find "$item" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.ogg' \
+                -o -iname '*.oga' -o -iname '*.wav' -o -iname '*.m4a' -o -iname '*.opus' \
+                -o -iname '*.webm' -o -iname '*.aac' -o -iname '*.wma' \) | sort
+        elif [ -f "$item" ]; then
+            printf '%s\n' "$item"
+        else
+            echo "bolide-music-push: skipping $item (not found)" >&2
+        fi
+    done
+}
+
+cmd_push() {
+    [ $# -gt 0 ] || die "push needs at least one file or folder"
+    need ffmpeg
+    need adb
+    prepare_dir
+    local quota=$((QUOTA_MB * 1024 * 1024))
+    local used
+    used=$(used_bytes)
+    local tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    local pushed=0 skipped=0 src base name out size
+    while IFS= read -r src; do
+        base=$(basename "$src")
+        name=$(safe_name "${base%.*}").mp3
+        out="$tmp/$name"
+        if ! ffmpeg -nostdin -loglevel error -y -i "$src" -vn -map_metadata -1 \
+            -c:a libmp3lame -b:a "${KBPS}k" -ar 44100 -ac 2 -joint_stereo 1 "$out"; then
+            echo "failed to convert: $src" >&2
+            skipped=$((skipped + 1))
+            continue
+        fi
+        size=$(stat -c %s "$out")
+        if [ $((used + size)) -gt "$quota" ]; then
+            echo "full: $name needs $((size / 1024)) KiB but only $(((quota - used) / 1024)) KiB are free (limit ${QUOTA_MB} MiB)" >&2
+            rm -f "$out"
+            skipped=$((skipped + 1))
+            continue
+        fi
+        adbw push "$out" "$MUSIC_DIR/$name" >/dev/null
+        adbw shell "chown ceres:ceres '$MUSIC_DIR/$name'" >/dev/null
+        used=$((used + size))
+        pushed=$((pushed + 1))
+        printf 'added   %s (%d KiB)\n' "$name" $((size / 1024))
+        rm -f "$out"
+    done < <(list_audio "$@")
+    printf '%d added, %d skipped. Library: %d MiB of %d MiB.\n' \
+        "$pushed" "$skipped" $((used / 1024 / 1024)) "$QUOTA_MB"
+    [ "$skipped" -eq 0 ]
+}
+
+cmd_list() {
+    need adb
+    adbw shell "[ -d '$MUSIC_DIR' ] && find '$MUSIC_DIR' -type f -exec stat -c '%s %n' {} + 2>/dev/null | sort -k2 || true" |
+        tr -d '\r' | awk -v dir="$MUSIC_DIR/" '
+            { size = $1; sub(/^[0-9]+ /, ""); sub("^" dir, "");
+              printf "%8d KiB  %s\n", size / 1024, $0; total += size; n++ }
+            END { printf "%d songs, %d MiB used\n", n, total / 1024 / 1024 }'
+}
+
+cmd_remove() {
+    [ $# -gt 0 ] || die "remove needs at least one name"
+    need adb
+    local name
+    for name in "$@"; do
+        name=${name//\'/_}
+        case "$name" in
+            */../* | ../* | */.. | .. | /*) die "refusing path $name" ;;
+        esac
+        adbw shell "rm -f '$MUSIC_DIR/$name'"
+        echo "removed $name"
+    done
+}
+
+cmd_clear() {
+    need adb
+    adbw shell "rm -rf '$MUSIC_DIR' && mkdir -p '$MUSIC_DIR' && chown ceres:ceres '$MUSIC_DIR'"
+    echo "library cleared"
+}
+
+case "${1:-}" in
+    push) shift; cmd_push "$@" ;;
+    list) cmd_list ;;
+    remove) shift; cmd_remove "$@" ;;
+    clear) cmd_clear ;;
+    *) sed -n '2,15p' "$0" | sed -e 's/^# \{0,1\}//'; exit 2 ;;
+esac

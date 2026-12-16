@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Categories=Applications;
+Exec=bolide-music
+Icon=ios-musical-notes
+X-Asteroid-Center-Color=#1B1033
+X-Asteroid-Outer-Color=#07030F
