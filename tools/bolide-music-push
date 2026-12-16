@@ -75,7 +75,6 @@ cmd_push() {
     local quota=$((QUOTA_MB * 1024 * 1024))
     local used
     used=$(used_bytes)
-    local tmp
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     local pushed=0 skipped=0 src base name out size

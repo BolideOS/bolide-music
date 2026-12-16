@@ -14,9 +14,14 @@ converted to small MP3s on the computer before they are copied over.
 - The speaker button in the top-right opens "Play on": the watch speaker or a
   paired Bluetooth speaker. Pairing is done in Settings. If Bluetooth is off,
   turn it on in the quick panel.
+- Music keeps playing when the screen turns off, and when the shell closes the
+  app window five seconds later. Open the app again and it shows the song that
+  is playing.
 - Playback keeps the audio system and the Bluetooth link alive through a
-  powerd audio lease. About a minute after you pause, the app releases the
-  lease so the audio system and the radio can power down again.
+  powerd audio lease. About a minute after you pause, the lease is released so
+  the audio system and the radio can power down again, and the playback
+  service quits half a minute after that. The song and position are kept for
+  as long as the service lives; after it quits, tap the song again.
 - Volume is remembered per output.
 
 ## Putting songs on the watch
@@ -37,23 +42,60 @@ passes its limit (1 GiB by default, `BOLIDE_MUSIC_QUOTA_MB`). Songs that are
 already on the watch and over the limit are shown with a notice but never
 deleted automatically.
 
+## Architecture
+
+The shell closes the topmost app window five seconds after the display turns
+off to save power. A player that lived in the app window would stop with it,
+so playback lives in its own headless process:
+
+```
+bolide-music.so (QML app, started by invoker)      bolide-music-service
+  MusicClient  ---- session D-Bus org.bolideos.Music ---->  MusicService
+  MusicLibrary (reads ~/Music)                              MusicPlayer
+                                                            AudioSession / AudioOutput
+                                                            QtMediaBackend (QMediaPlayer)
+```
+
+- The service is a systemd user unit (`bolide-music.service`, no `[Install]`
+  section) that D-Bus activation starts on the first call. It is not started
+  at boot and quits 30 s after the player has been idle.
+- While a song plays, the powerd audio lease (renewed by the service) also
+  holds a kernel wake lock in powerd, so the system does not suspend during
+  playback with the screen off. This costs power only while music plays.
+- The app has no timers. It asks the service for a snapshot when it opens,
+  receives the service's `Changed` signal, and polls once a second only while
+  the player view is open and a song is playing (for the progress bar).
+
 ## Layout
 
 - `src/musiclibrary.*` scans the folder and tracks usage against the limit.
+- `src/musicclient.*`, `src/musictransport.*` are the app side: the QML-facing
+  state and the D-Bus (or, in tests, in-process) transport.
+- `src/musicservice.*` is the D-Bus object; `src/musicplayer.*` the player
+  state machine; `src/playbackbackend.h` the decoder interface and
+  `src/qtmediabackend.*` its QMediaPlayer implementation;
+  `src/service_main.cpp` the service executable.
 - `src/audiosession.*` takes the powerd audio lease, waits for PulseAudio and
   asks `AudioOutput` to prepare the chosen output.
 - `src/audiooutput.*` lists paired speakers, connects A2DP over BlueZ, selects
   the PulseAudio sink and reports when it disappears.
 - `src/powerdaudiolease.*` is the lease client (renews at half the TTL).
+- `data/` holds the systemd user unit and the D-Bus activation file.
 - `tools/bolide-music-push` is the computer-side uploader.
 
 ## Tests
 
-`tests/run.sh` builds and runs the Qt tests on the computer (library scan and
+`tests/run.sh` builds and runs the Qt tests on the computer: library scan and
 limit, lease renewal with a fake transport, output selection against a fake
-`pactl`, and session state changes). It never touches a device.
+`pactl`, the player and service on a fake decoder, and the real QML driven
+through the real client and service. It never touches a device.
+
+`qtmediabackend.cpp` and `service_main.cpp` need QtMultimedia, which the
+computer does not have, so they are compiled only by the image build.
 
 ## Verified / not verified
 
-See the end of this file for the latest result; nothing is listed as working
-on the watch until it was heard on the watch.
+Host tests only (`tests/run.sh all`). Nothing is listed as working on the watch
+until it was heard on the watch. Not yet verified on the watch: D-Bus
+activation of the service, QMediaPlayer inside a non-GUI process, playback
+with the screen off, and the speaker path.

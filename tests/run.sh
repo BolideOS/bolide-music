@@ -19,8 +19,9 @@ run_qt() {
     QT_QPA_PLATFORM=offscreen ctest --test-dir "$BUILD" --output-on-failure
 }
 
-# No timer, animation or other idle work in the QML: the only Timer is the
-# 60 s idle release in main.qml, and it must run only while playback is paused.
+# No timer, animation or other idle work in the QML: timing belongs to the
+# service (idle release, quit) and to MusicClient's poll, which runs only
+# while the player view is open and a song is playing.
 run_lint() {
     bad=0
     if grep -nE '^\s*([A-Za-z]*Animation|Behavior|Transition|ParticleSystem|Canvas|ShaderEffect|WorkerScript)\b' \
@@ -28,16 +29,12 @@ run_lint() {
         echo "lint: forbidden idle-work element in src/*.qml" >&2
         bad=1
     fi
-    if grep -nE '^\s*Timer\b' "$BASE"/src/*.qml | grep -v '/main\.qml:'; then
-        echo "lint: Timer outside main.qml" >&2
-        bad=1
-    fi
-    if [ "$(grep -cE '^\s*Timer\b' "$BASE/src/main.qml")" -gt 1 ]; then
-        echo "lint: more than one Timer in main.qml" >&2
+    if grep -nE '^\s*Timer\b' "$BASE"/src/*.qml; then
+        echo "lint: Timer in QML (timing belongs to the service)" >&2
         bad=1
     fi
     if grep -nE 'running:\s*true' "$BASE"/src/*.qml; then
-        echo "lint: a Timer must be bound to state, never running: true" >&2
+        echo "lint: running: true in QML" >&2
         bad=1
     fi
     if grep -nE '(opacity|color):.*(Qt\.rgba|"#[0-9A-Fa-f]{8}")' "$BASE"/src/*.qml; then

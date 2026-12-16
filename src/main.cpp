@@ -17,10 +17,9 @@
 
 #include <asteroidapp.h>
 
-#include "audiooutput.h"
-#include "audiosession.h"
+#include "musicclient.h"
 #include "musiclibrary.h"
-#include "powerdaudiolease.h"
+#include "musictransport.h"
 
 #include <QGuiApplication>
 #include <QQmlContext>
@@ -30,11 +29,12 @@
 #include <QStyleHints>
 #include <QUrl>
 #include <QtGlobal>
-#include <qqml.h>
 
 // The same sequence as AsteroidApp::main(), plus the raised start-drag
 // distance the other BolideOS apps use so a thumb tap is not turned into a
-// drag, and the three backends the QML talks to.
+// drag. The window only lists the songs and drives the music service
+// (bolide-music-service); the shell closes this window when the display turns
+// off, and the music goes on.
 int main(int argc, char *argv[])
 {
     QScopedPointer<QGuiApplication> app(AsteroidApp::application(argc, argv));
@@ -42,25 +42,14 @@ int main(int argc, char *argv[])
     app->styleHints()->setStartDragDistance(
         qBound(16, qRound(qMin(screen.width(), screen.height()) * 0.055), 20));
 
-    qmlRegisterUncreatableType<AudioSession>(
-        "org.bolide.music", 1, 0, "AudioSession", QStringLiteral("backend"));
-
     MusicLibrary library;
-    AudioOutput output;
-    PowerdAudioLease lease(new PowerdBusAudioLeaseTransport());
-    AudioSession session(&lease, &output);
+    MusicClient client(new DBusMusicTransport());
     library.refresh();
-
-    // Hand the lease back as soon as the app is told to quit so PulseAudio and
-    // the Bluetooth link do not outlive it.
-    QObject::connect(app.data(), &QGuiApplication::aboutToQuit, &session,
-                     &AudioSession::stop);
 
     QScopedPointer<QQuickView> view(AsteroidApp::createView());
     QQmlContext *context = view->rootContext();
     context->setContextProperty(QStringLiteral("musicLibrary"), &library);
-    context->setContextProperty(QStringLiteral("audioOutput"), &output);
-    context->setContextProperty(QStringLiteral("audioSession"), &session);
+    context->setContextProperty(QStringLiteral("musicClient"), &client);
     view->setSource(QUrl(QStringLiteral("qrc:/main.qml")));
     view->resize(screen);
     view->show();

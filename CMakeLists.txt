@@ -22,6 +22,11 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/bolide-music.in
 install(PROGRAMS ${CMAKE_BINARY_DIR}/bolide-music
 	DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/data/bolide-music.service
+	DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/data/org.bolideos.Music.service
+	DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
+
 build_translations(i18n)
 generate_desktop(${CMAKE_SOURCE_DIR} bolide-music)
 

@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.bolideos.Music
+Exec=/bin/false
+SystemdService=bolide-music.service

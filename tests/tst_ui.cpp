@@ -6,14 +6,18 @@
 #include <QQuickView>
 #include <QTemporaryDir>
 #include <QtTest>
-#include <qqml.h>
 
 #include <memory>
 
 #include "audiooutput.h"
 #include "audiosession.h"
+#include "directtransport.h"
+#include "fakebackend.h"
 #include "faketransport.h"
+#include "musicclient.h"
 #include "musiclibrary.h"
+#include "musicplayer.h"
+#include "musicservice.h"
 #include "powerdaudiolease.h"
 
 namespace {
@@ -23,11 +27,8 @@ QtMessageHandler g_previousHandler = nullptr;
 
 void collectWarnings(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
-    // Qt 5.15 deprecates `Connections { onFoo: }`, the only form Qt 5.12 reads.
-    if ((type == QtWarningMsg || type == QtCriticalMsg)
-        && !message.contains(QStringLiteral("Implicitly defined onFoo properties"))) {
+    if (type == QtWarningMsg || type == QtCriticalMsg)
         g_warnings.append(message);
-    }
     if (g_previousHandler)
         g_previousHandler(type, context, message);
 }
@@ -52,31 +53,53 @@ QQuickItem *findItem(QQuickItem *parent, const QString &name)
     return nullptr;
 }
 
-// Everything the app runs on except the sound itself: the real C++ backends
-// against a fake pactl and a fake powerd, and the real QML on a stubbed
-// MediaPlayer.
+// The music service without the sound: the real player, audio session and
+// output against a fake pactl, a fake powerd and a fake decoder.
+struct Service
+{
+    std::unique_ptr<AudioSession> session;
+    std::unique_ptr<FakeBackend> backend;
+    std::unique_ptr<MusicPlayer> player;
+    std::unique_ptr<MusicService> service;
+
+    Service(PowerdAudioLease *lease, AudioOutput *output)
+        : session(new AudioSession(lease, output)),
+          backend(new FakeBackend),
+          player(new MusicPlayer(session.get(), output, backend.get())),
+          service(new MusicService(player.get()))
+    {
+    }
+};
+
+// Everything the app runs on except the sound itself: the real QML and
+// MusicClient talking to the real service object through an in-process
+// transport. The window can be closed and opened again while the service,
+// and with it the music, goes on.
 struct Rig
 {
     QTemporaryDir dir;
     std::unique_ptr<MusicLibrary> library;
     std::unique_ptr<AudioOutput> output;
-    FakeTransport *transport = nullptr;
+    FakeTransport *powerd = nullptr;
     std::unique_ptr<PowerdAudioLease> lease;
-    std::unique_ptr<AudioSession> session;
+    std::unique_ptr<Service> music;
+    std::unique_ptr<Service> restarted;
+    DirectTransport *transport = nullptr;
+    std::unique_ptr<MusicClient> client;
     std::unique_ptr<QQuickView> view;
 
     QString path(const QString &name) const { return dir.filePath(name); }
     QQuickItem *root() const { return view->rootObject(); }
-    QObject *player() const { return root()->findChild<QObject *>("player"); }
-    QObject *idleTimer() const { return root()->findChild<QObject *>("idleTimer"); }
     QQuickItem *item(const QString &name) const { return findItem(root(), name); }
+    FakeBackend *backend() const { return music->backend.get(); }
+    AudioSession *session() const { return music->session.get(); }
 
     QString viewName() const { return root()->property("view").toString(); }
-    QStringList playerCalls() const { return player()->property("calls").toStringList(); }
+    QString text(const QString &name) const { return item(name)->property("text").toString(); }
 
-    QString trackUrl(int index) const
+    QString trackPath(int index) const
     {
-        return library->tracks().at(index).toMap().value("url").toString();
+        return library->tracks().at(index).toMap().value("path").toString();
     }
 
     void click(QQuickItem *item, qreal x = -1, qreal y = -1)
@@ -102,6 +125,36 @@ struct Rig
         QQuickItem *delegate = content->childItems().value(row);
         QVERIFY(delegate);
         click(delegate);
+    }
+
+    // Opens the app window on the running service, as invoker would.
+    bool openWindow()
+    {
+        client.reset(new MusicClient(transport));
+        view.reset(new QQuickView);
+        QQmlEngine *engine = view->engine();
+        engine->addImportPath(QStringLiteral(STUB_QML_DIR));
+        engine->addImportPath(QStringLiteral(UI_QML_DIR));
+        engine->addImportPath(QStringLiteral(UI_MOCK_QML_DIR));
+        QQmlContext *context = view->rootContext();
+        context->setContextProperty(QStringLiteral("musicLibrary"), library.get());
+        context->setContextProperty(QStringLiteral("musicClient"), client.get());
+        view->setResizeMode(QQuickView::SizeRootObjectToView);
+        view->resize(320, 360);
+        view->setSource(QUrl::fromLocalFile(QStringLiteral(MAIN_QML)));
+        if (view->status() != QQuickView::Ready)
+            return false;
+        view->show();
+        return QTest::qWaitForWindowExposed(view.get());
+    }
+
+    // Closes the window, as the shell does when the display turns off. The
+    // transport belongs to the client, so it is detached first.
+    void closeWindow()
+    {
+        view.reset();
+        transport->setParent(nullptr);
+        client.reset();
     }
 };
 
@@ -131,43 +184,26 @@ private:
 
         m_rig->library.reset(new MusicLibrary(m_rig->path("music"), 1024LL * 1024));
         m_rig->output.reset(new AudioOutput(m_rig->path("settings.ini")));
-        m_rig->transport = new FakeTransport;
-        m_rig->lease.reset(new PowerdAudioLease(m_rig->transport));
-        m_rig->session.reset(new AudioSession(m_rig->lease.get(), m_rig->output.get()));
+        m_rig->powerd = new FakeTransport;
+        m_rig->lease.reset(new PowerdAudioLease(m_rig->powerd));
+        m_rig->music.reset(new Service(m_rig->lease.get(), m_rig->output.get()));
+        m_rig->transport = new DirectTransport(m_rig->music->service.get());
         m_rig->library->refresh();
 
-        m_rig->view.reset(new QQuickView);
-        QQmlEngine *engine = m_rig->view->engine();
-        engine->addImportPath(QStringLiteral(STUB_QML_DIR));
-        engine->addImportPath(QStringLiteral(UI_QML_DIR));
-        engine->addImportPath(QStringLiteral(UI_MOCK_QML_DIR));
-        QQmlContext *context = m_rig->view->rootContext();
-        context->setContextProperty(QStringLiteral("musicLibrary"), m_rig->library.get());
-        context->setContextProperty(QStringLiteral("audioOutput"), m_rig->output.get());
-        context->setContextProperty(QStringLiteral("audioSession"), m_rig->session.get());
-        m_rig->view->setResizeMode(QQuickView::SizeRootObjectToView);
-        m_rig->view->resize(320, 360);
-        m_rig->view->setSource(QUrl::fromLocalFile(QStringLiteral(MAIN_QML)));
-        QVERIFY2(m_rig->view->status() == QQuickView::Ready, "main.qml did not load");
-        m_rig->view->show();
-        QVERIFY(QTest::qWaitForWindowExposed(m_rig->view.get()));
-        QVERIFY(m_rig->player());
-        QVERIFY(m_rig->idleTimer());
+        QVERIFY2(m_rig->openWindow(), "main.qml did not load");
     }
 
-    // Taps the first song and waits until the stub player has been told to play.
+    // Taps the first song and waits until the decoder has been told to play.
     void startFirstSong()
     {
         rig().clickRow("libraryList", 0);
-        QTRY_VERIFY_WITH_TIMEOUT(rig().playerCalls().contains("play"), 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(rig().backend()->calls.contains("play"), 8000);
     }
 
 private slots:
     void initTestCase()
     {
         qputenv("BOLIDE_PACTL", FAKE_PACTL);
-        qmlRegisterUncreatableType<AudioSession>(
-            "org.bolide.music", 1, 0, "AudioSession", QStringLiteral("backend"));
         g_previousHandler = qInstallMessageHandler(collectWarnings);
     }
 
@@ -181,6 +217,7 @@ private slots:
 
     void cleanup()
     {
+        // The client owns the transport; the rig must not delete it twice.
         m_rig.reset();
         // Binding loops, type errors and unassignable properties are only
         // warnings to QML: any at all fails the test.
@@ -208,115 +245,107 @@ private slots:
     {
         rig().clickRow("libraryList", 0);
         QCOMPARE(rig().viewName(), QStringLiteral("player"));
-        QVERIFY(rig().root()->property("wantPlay").toBool());
-        QCOMPARE(rig().item("playerStatus")->property("text").toString(),
-                 QStringLiteral("Starting audio..."));
+        QTRY_COMPARE(rig().text("playerStatus"), QStringLiteral("Starting audio..."));
+        QVERIFY(rig().client->wantPlay());
 
-        QTRY_VERIFY_WITH_TIMEOUT(rig().playerCalls().contains("play"), 8000);
-        QCOMPARE(rig().session->state(), AudioSession::Ready);
+        QTRY_VERIFY_WITH_TIMEOUT(rig().backend()->calls.contains("play"), 8000);
+        QCOMPARE(rig().session()->state(), AudioSession::Ready);
         QVERIFY(rig().lease->held());
-        QCOMPARE(rig().player()->property("source").toString(), rig().trackUrl(0));
-        QCOMPARE(rig().player()->property("audioRole").toInt(), 1); // MusicRole
+        QCOMPARE(rig().backend()->source.toLocalFile(), rig().trackPath(0));
         // Speaker volume 0.3, squared.
-        QVERIFY(qAbs(rig().player()->property("volume").toReal() - 0.09) < 1e-6);
-        QCOMPARE(rig().item("playerTitle")->property("text").toString(), QStringLiteral("Song A"));
+        QVERIFY(qAbs(rig().backend()->gain - 0.09) < 1e-6);
+        QTRY_COMPARE(rig().text("playerTitle"), QStringLiteral("Song A"));
+        QTRY_VERIFY(rig().text("playerStatus").contains(" / "));
+        QCOMPARE(rig().root()->property("index").toInt(), 0);
 
         // Back in the library the song stays reachable from the now-playing bar.
         rig().clickNamed("playerBack");
         QCOMPARE(rig().viewName(), QStringLiteral("library"));
-        QCOMPARE(rig().item("libraryNowPlaying")->isVisible(), true);
+        QVERIFY(rig().item("libraryNowPlaying")->isVisible());
     }
 
-    void pausingArmsTheIdleReleaseAndPlayingDisarmsIt()
+    void pausingAndPlayingGoThroughTheService()
     {
         startFirstSong();
-        QVERIFY(!rig().idleTimer()->property("running").toBool());
+        QTRY_VERIFY(rig().client->wantPlay());
 
         rig().clickNamed("playerPlay");
-        QVERIFY(rig().playerCalls().contains("pause"));
-        QVERIFY(rig().idleTimer()->property("running").toBool());
-        QVERIFY(!rig().root()->property("wantPlay").toBool());
+        QTRY_COMPARE(rig().backend()->calls.last(), QStringLiteral("pause"));
+        QTRY_VERIFY(!rig().client->wantPlay());
         QVERIFY(rig().lease->held());
 
         rig().clickNamed("playerPlay");
-        QCOMPARE(rig().playerCalls().last(), QStringLiteral("play"));
-        QVERIFY(!rig().idleTimer()->property("running").toBool());
-        QVERIFY(rig().root()->property("wantPlay").toBool());
+        QTRY_COMPARE(rig().backend()->calls.last(), QStringLiteral("play"));
+        QTRY_VERIFY(rig().client->wantPlay());
     }
 
-    void idleReleaseHandsBackTheLeaseAndTheNextPlayResumes()
+    void aReleasedSongShowsWhereItWasAndResumesThere()
     {
         startFirstSong();
-        rig().player()->setProperty("position", 42000);
+        rig().backend()->pos = 42000;
         rig().clickNamed("playerPlay");
+        QTRY_VERIFY(!rig().client->wantPlay());
 
-        QVERIFY(QMetaObject::invokeMethod(rig().root(), "releaseAudio"));
-        QCOMPARE(rig().session->state(), AudioSession::Idle);
+        // The idle release in the service handed the audio path back.
+        rig().music->player->releaseAudio();
+        QCOMPARE(rig().session()->state(), AudioSession::Idle);
         QVERIFY(!rig().lease->held());
-        QVERIFY(rig().player()->property("source").toString().isEmpty());
-        QVERIFY(!rig().idleTimer()->property("running").toBool());
-        QCOMPARE(rig().root()->property("resumeMs").toInt(), 42000);
-        QTRY_VERIFY(rig().transport->methods.contains(QStringLiteral("ReleaseAudioLease")));
+        QTRY_VERIFY(rig().text("playerStatus").startsWith("0:42"));
+        QCOMPARE(rig().viewName(), QStringLiteral("player"));
 
-        // The next play starts the audio path again and picks up at 0:42.
         rig().clickNamed("playerPlay");
-        QTRY_COMPARE_WITH_TIMEOUT(rig().session->state(), AudioSession::Ready, 8000);
-        QTRY_COMPARE_WITH_TIMEOUT(rig().player()->property("source").toString(),
-                                  rig().trackUrl(0), 2000);
-        rig().player()->setProperty("status", 2); // Loaded
-        QTRY_VERIFY(rig().playerCalls().contains(QStringLiteral("seek:42000")));
+        QTRY_COMPARE_WITH_TIMEOUT(rig().session()->state(), AudioSession::Ready, 8000);
+        QTRY_COMPARE(rig().backend()->source.toLocalFile(), rig().trackPath(0));
+        rig().backend()->finishLoading();
+        QCOMPARE(rig().backend()->calls.last(), QStringLiteral("seek:42000"));
     }
 
     void nextPreviousAndEndOfMediaMoveThroughTheList()
     {
         startFirstSong();
         rig().clickNamed("playerNext");
-        QTRY_COMPARE_WITH_TIMEOUT(rig().player()->property("source").toString(),
-                                  rig().trackUrl(1), 2000);
-        QCOMPARE(rig().root()->property("index").toInt(), 1);
+        QTRY_COMPARE(rig().backend()->source.toLocalFile(), rig().trackPath(1));
+        QTRY_COMPARE(rig().root()->property("index").toInt(), 1);
+        QTRY_COMPARE(rig().text("playerTitle"), QStringLiteral("Song B"));
 
         // A song that has just started goes back to the previous one.
         rig().clickNamed("playerPrevious");
-        QTRY_COMPARE_WITH_TIMEOUT(rig().root()->property("index").toInt(), 0, 2000);
+        QTRY_COMPARE(rig().root()->property("index").toInt(), 0);
 
-        // The end of a song continues with the next one, the end of the last
-        // one releases the audio path after the idle delay.
-        rig().player()->setProperty("status", 6); // EndOfMedia
+        // The end of a song continues with the next one.
+        rig().backend()->reachEnd();
         QTRY_COMPARE(rig().root()->property("index").toInt(), 1);
+
+        // The end of the last one stops, and the song stays shown.
         QMetaObject::invokeMethod(rig().root(), "playIndex", Q_ARG(QVariant, 2));
-        QTRY_VERIFY_WITH_TIMEOUT(rig().playerCalls().last() == QLatin1String("play"), 2000);
-        rig().player()->setProperty("status", 0);
-        rig().player()->setProperty("status", 6);
-        QTRY_VERIFY(!rig().root()->property("wantPlay").toBool());
-        QVERIFY(rig().idleTimer()->property("running").toBool());
+        QTRY_COMPARE(rig().root()->property("index").toInt(), 2);
+        rig().backend()->reachEnd();
+        QTRY_VERIFY(!rig().client->wantPlay());
         QCOMPARE(rig().root()->property("index").toInt(), 2);
     }
 
     void aRefusedLeaseIsReportedAndRetryable()
     {
-        rig().transport->grant = false;
+        rig().powerd->grant = false;
         rig().clickRow("libraryList", 0);
-        QTRY_COMPARE_WITH_TIMEOUT(rig().session->state(), AudioSession::Failed, 5000);
-        QTRY_COMPARE(rig().item("playerStatus")->property("text").toString(),
+        QTRY_COMPARE_WITH_TIMEOUT(rig().session()->state(), AudioSession::Failed, 5000);
+        QTRY_COMPARE(rig().text("playerStatus"),
                      QStringLiteral("The audio system did not start."));
-        QVERIFY(!rig().root()->property("wantPlay").toBool());
-        QVERIFY(!rig().playerCalls().contains("play"));
+        QVERIFY(!rig().client->wantPlay());
+        QVERIFY(!rig().backend()->calls.contains("play"));
 
-        rig().transport->grant = true;
+        rig().powerd->grant = true;
         rig().clickNamed("playerPlay");
-        QTRY_VERIFY_WITH_TIMEOUT(rig().playerCalls().contains("play"), 8000);
-        QCOMPARE(rig().item("playerStatus")->property("text").toString().contains(" / "), true);
+        QTRY_VERIFY_WITH_TIMEOUT(rig().backend()->calls.contains("play"), 8000);
+        QTRY_VERIFY(rig().text("playerStatus").contains(" / "));
     }
 
     void aPlaybackErrorParksTheSongWithAMessage()
     {
         startFirstSong();
-        QVERIFY(QMetaObject::invokeMethod(rig().player(), "error", Q_ARG(int, 1),
-                                          Q_ARG(QString, QStringLiteral("boom"))));
-        QCOMPARE(rig().item("playerStatus")->property("text").toString(),
-                 QStringLiteral("Could not play this song."));
-        QVERIFY(!rig().root()->property("wantPlay").toBool());
-        QVERIFY(rig().idleTimer()->property("running").toBool());
+        rig().backend()->breakDown();
+        QTRY_COMPARE(rig().text("playerStatus"), QStringLiteral("Could not play this song."));
+        QVERIFY(!rig().client->wantPlay());
     }
 
     void volumeButtonsStepTheOutputVolume()
@@ -324,11 +353,11 @@ private slots:
         startFirstSong();
         QVERIFY(qFuzzyCompare(rig().output->volume(), qreal(0.3)));
         rig().clickNamed("playerVolumeUp");
-        QVERIFY(qFuzzyCompare(rig().output->volume(), qreal(0.4)));
+        QTRY_VERIFY(qFuzzyCompare(rig().output->volume(), qreal(0.4)));
         rig().clickNamed("playerVolumeDown");
         rig().clickNamed("playerVolumeDown");
-        QVERIFY(qFuzzyCompare(rig().output->volume(), qreal(0.2)));
-        QCOMPARE(rig().item("playerVolume")->property("text").toString(), QStringLiteral("20%"));
+        QTRY_VERIFY(qFuzzyCompare(rig().output->volume(), qreal(0.2)));
+        QTRY_COMPARE(rig().text("playerVolume"), QStringLiteral("20%"));
     }
 
     void switchingTheOutputReleasesAudioAndKeepsTheVolumePerOutput()
@@ -343,17 +372,70 @@ private slots:
 
         QVERIFY(QMetaObject::invokeMethod(rig().root(), "chooseOutput",
                                           Q_ARG(QVariant, QStringLiteral("C8:24:78:B6:4D:20"))));
-        QCOMPARE(rig().output->selected(), QStringLiteral("C8:24:78:B6:4D:20"));
-        QCOMPARE(rig().session->state(), AudioSession::Idle);
-        QVERIFY(!rig().lease->held());
         QCOMPARE(rig().viewName(), QStringLiteral("library"));
-        QVERIFY(qAbs(rig().player()->property("volume").toReal() - 0.36) < 1e-6);
+        QTRY_COMPARE(rig().output->selected(), QStringLiteral("C8:24:78:B6:4D:20"));
+        QCOMPARE(rig().session()->state(), AudioSession::Idle);
+        QVERIFY(!rig().lease->held());
+        QVERIFY(qAbs(rig().backend()->gain - 0.36) < 1e-6);
+        QTRY_COMPARE(rig().client->selected(), QStringLiteral("C8:24:78:B6:4D:20"));
 
-        // Choosing the row that is already selected just goes back.
+        // The speaker is the first row, and picking it goes back to it.
         rig().clickNamed("libraryOutput");
+        QCOMPARE(rig().item("outputList")->property("count").toInt(), 2);
         rig().clickRow("outputList", 0);
         QCOMPARE(rig().viewName(), QStringLiteral("library"));
-        QCOMPARE(rig().output->selected(), QStringLiteral("speaker"));
+        QTRY_COMPARE(rig().output->selected(), QStringLiteral("speaker"));
+    }
+
+    void closingTheWindowLeavesTheMusicPlaying()
+    {
+        startFirstSong();
+        QTRY_VERIFY(rig().client->wantPlay());
+        const QStringList before = rig().backend()->calls;
+
+        // The shell closes the app five seconds after the display turns off.
+        rig().closeWindow();
+        QTest::qWait(100);
+        QCOMPARE(rig().backend()->calls, before);
+        QCOMPARE(rig().session()->state(), AudioSession::Ready);
+        QVERIFY(rig().lease->held());
+
+        // Opening the app again lands on the song that is playing.
+        QVERIFY(rig().openWindow());
+        QTRY_COMPARE(rig().viewName(), QStringLiteral("player"));
+        QTRY_COMPARE(rig().text("playerTitle"), QStringLiteral("Song A"));
+        QVERIFY(rig().client->wantPlay());
+        QCOMPARE(rig().backend()->calls, before);
+    }
+
+    void aWindowOpenedOnAnIdleServiceStaysOnTheList()
+    {
+        rig().closeWindow();
+        QVERIFY(rig().openWindow());
+        QTest::qWait(50);
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QVERIFY(!rig().item("libraryNowPlaying")->isVisible());
+    }
+
+    void aRestartedServiceThatForgotTheSongSendsTheWindowBackToTheList()
+    {
+        startFirstSong();
+        QTRY_COMPARE(rig().text("playerTitle"), QStringLiteral("Song A"));
+
+        rig().restarted.reset(new Service(rig().lease.get(), rig().output.get()));
+        rig().transport->setService(rig().restarted->service.get());
+        rig().clickNamed("playerPlay");
+        QTRY_COMPARE(rig().viewName(), QStringLiteral("library"));
+        QVERIFY(!rig().item("libraryNowPlaying")->isVisible());
+    }
+
+    void anUnreachableServiceIsReportedInsteadOfHanging()
+    {
+        rig().transport->reachable = false;
+        rig().clickRow("libraryList", 0);
+        QTRY_COMPARE(rig().text("playerStatus"),
+                     QStringLiteral("The audio system did not start."));
+        QVERIFY(!rig().client->wantPlay());
     }
 
     void everyControlIsBigAndOutsideTheShellGestureBand()
@@ -384,8 +466,8 @@ private slots:
 
         rig().clickNamed("playerBack");
         QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QTRY_VERIFY(rig().item("libraryNowPlaying")->isVisible());
         checkPills({"libraryOutput", "libraryPlay"});
-        QVERIFY(rig().item("libraryNowPlaying")->isVisible());
 
         rig().clickNamed("libraryOutput");
         QCOMPARE(rig().viewName(), QStringLiteral("output"));

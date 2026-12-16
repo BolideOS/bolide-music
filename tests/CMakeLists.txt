@@ -32,9 +32,37 @@ target_compile_definitions(tst_audio PRIVATE
     FAKE_PACTL=\"${CMAKE_CURRENT_SOURCE_DIR}/fake-pactl.sh\")
 add_test(NAME tst_audio COMMAND tst_audio)
 
+# The player and service on a fake decoder, which stands in for QtMultimedia
+# (the host has none). Everything else in the headless side is real.
+set(PLAYER_SOURCES
+    ../src/audiooutput.cpp
+    ../src/audiooutput.h
+    ../src/audiosession.cpp
+    ../src/audiosession.h
+    ../src/musiclibrary.cpp
+    ../src/musiclibrary.h
+    ../src/musicplayer.cpp
+    ../src/musicplayer.h
+    ../src/musicservice.cpp
+    ../src/musicservice.h
+    ../src/playbackbackend.h
+    ../src/powerdaudiolease.cpp
+    ../src/powerdaudiolease.h
+    faketransport.h
+    fakebackend.h)
+
+add_executable(tst_musicplayer tst_musicplayer.cpp ${PLAYER_SOURCES})
+target_include_directories(tst_musicplayer PRIVATE ../src .)
+target_link_libraries(tst_musicplayer PRIVATE Qt5::Core Qt5::DBus Qt5::Test)
+target_compile_definitions(tst_musicplayer PRIVATE
+    FAKE_PACTL=\"${CMAKE_CURRENT_SOURCE_DIR}/fake-pactl.sh\")
+add_test(NAME tst_musicplayer COMMAND tst_musicplayer)
+set_tests_properties(tst_musicplayer PROPERTIES ENVIRONMENT
+    "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent")
+
 # The QML on its real backends. The UiScale singleton is the unmodified one
-# from bolide-ui; everything else under qml-stubs stands in for qml-asteroid
-# and QtMultimedia, which the host does not have.
+# from bolide-ui; everything else under qml-stubs stands in for qml-asteroid,
+# which the host does not have.
 set(BOLIDE_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../meta-bolide/recipes-bolide/bolide-ui"
     CACHE PATH "bolide-ui recipe directory")
 if(NOT EXISTS "${BOLIDE_UI_DIR}/files/UiScale.qml")
@@ -46,16 +74,13 @@ file(COPY "${BOLIDE_UI_DIR}/files/qmldir" "${BOLIDE_UI_DIR}/files/UiScale.qml"
 find_package(Qt5 COMPONENTS Gui Qml Quick REQUIRED)
 add_executable(tst_ui
     tst_ui.cpp
-    faketransport.h
-    ../src/audiooutput.cpp
-    ../src/audiooutput.h
-    ../src/audiosession.cpp
-    ../src/audiosession.h
-    ../src/musiclibrary.cpp
-    ../src/musiclibrary.h
-    ../src/powerdaudiolease.cpp
-    ../src/powerdaudiolease.h)
-target_include_directories(tst_ui PRIVATE ../src)
+    directtransport.h
+    ../src/musicclient.cpp
+    ../src/musicclient.h
+    ../src/musictransport.cpp
+    ../src/musictransport.h
+    ${PLAYER_SOURCES})
+target_include_directories(tst_ui PRIVATE ../src .)
 target_link_libraries(tst_ui PRIVATE Qt5::Core Qt5::DBus Qt5::Gui Qt5::Qml Qt5::Quick Qt5::Test)
 target_compile_definitions(tst_ui PRIVATE
     FAKE_PACTL=\"${CMAKE_CURRENT_SOURCE_DIR}/fake-pactl.sh\"

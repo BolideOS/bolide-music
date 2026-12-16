@@ -1,0 +1,12 @@
+[Unit]
+Description=BolideOS music playback service
+ConditionUser=!root
+
+# Started by the session bus on the first call to org.bolideos.Music (see
+# org.bolideos.Music.service) and never enabled at boot: it exits on its own
+# once playback and the audio path have been idle for a while.
+[Service]
+Type=dbus
+BusName=org.bolideos.Music
+ExecStart=/usr/bin/bolide-music-service
+TimeoutStopSec=5
