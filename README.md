@@ -22,6 +22,10 @@ converted to small MP3s on the computer before they are copied over.
   the audio system and the radio can power down again, and the playback
   service quits half a minute after that. The song and position are kept for
   as long as the service lives; after it quits, tap the song again.
+- With the app closed, a play/pause tile for the current song appears on the
+  first page of the quick panel. When nothing is loaded the same tile opens
+  Songs. Airplane mode in the quick panel turns every radio off, including
+  Bluetooth.
 - Volume is remembered per output.
 
 ## Putting songs on the watch
@@ -95,7 +99,20 @@ computer does not have, so they are compiled only by the image build.
 
 ## Verified / not verified
 
-Host tests only (`tests/run.sh all`). Nothing is listed as working on the watch
-until it was heard on the watch. Not yet verified on the watch: D-Bus
-activation of the service, QMediaPlayer inside a non-GUI process, playback
-with the screen off, and the speaker path.
+Host tests (`tests/run.sh all`) plus live checks on the Beluga watch (the
+build was pushed to the running watch, not flashed).
+
+Verified on the watch:
+
+- D-Bus activation of the service, and Bluetooth A2DP playback to a paired
+  speaker, heard by the user.
+- The quick-panel now-playing tile: with the app closed it appears on the first
+  page, pauses and resumes playback, and goes away again when the service
+  exits.
+- The airplane tile shuts every radio down and survives a powerd restart.
+  Turning Wi-Fi or Bluetooth on by hand still works inside airplane mode.
+
+Not yet verified on the watch: playback on the watch speaker (audibility),
+airplane mode stopping a connected Bluetooth speaker, renewal of the audio
+lease past five minutes, the library list, next/previous and the volume
+buttons.
