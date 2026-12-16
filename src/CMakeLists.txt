@@ -19,6 +19,7 @@ add_library(bolide-music-core STATIC
 	musicplayer.cpp
 	musicservice.cpp
 	musictransport.cpp
+	playbackbackend.h
 	powerdaudiolease.cpp)
 set_target_properties(bolide-music-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(bolide-music-core PUBLIC
