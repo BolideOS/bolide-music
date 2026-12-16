@@ -287,25 +287,30 @@ void AudioOutput::fetchDevices(std::function<void()> then)
                 devices.append(entry);
             }
         }
-        std::sort(devices.begin(), devices.end(), [](const QVariant &a, const QVariant &b) {
-            return a.toMap().value(QStringLiteral("name")).toString().toLower()
-                 < b.toMap().value(QStringLiteral("name")).toString().toLower();
-        });
-        m_devices = devices;
-        m_bluetoothAvailable = available;
-        emit devicesChanged();
-        if (m_selected != kSpeaker) {
-            const QString name = selectedName();
-            if (!name.isEmpty() && name != m_selected
-                && m_settings.value(QStringLiteral("outputName")).toString() != name) {
-                m_settings.setValue(QStringLiteral("outputName"), name);
-                m_settings.sync();
-            }
-            emit selectedChanged();
-        }
+        setDevices(devices, available);
         if (then)
             then();
     });
+}
+
+void AudioOutput::setDevices(QVariantList devices, bool bluetoothAvailable)
+{
+    std::sort(devices.begin(), devices.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("name")).toString().toLower()
+             < b.toMap().value(QStringLiteral("name")).toString().toLower();
+    });
+    m_devices = devices;
+    m_bluetoothAvailable = bluetoothAvailable;
+    emit devicesChanged();
+    if (m_selected != kSpeaker) {
+        const QString name = selectedName();
+        if (!name.isEmpty() && name != m_selected
+            && m_settings.value(QStringLiteral("outputName")).toString() != name) {
+            m_settings.setValue(QStringLiteral("outputName"), name);
+            m_settings.sync();
+        }
+        emit selectedChanged();
+    }
 }
 
 void AudioOutput::prepare()

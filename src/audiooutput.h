@@ -49,6 +49,9 @@ public:
 
     // Lists the paired audio sinks. Quiet when Bluetooth is off.
     Q_INVOKABLE void refreshDevices();
+    // Replaces the device list ({address, name, connected, path}); what
+    // refreshDevices() does with BlueZ's answer, and the tests' seam.
+    void setDevices(QVariantList devices, bool bluetoothAvailable);
     // Asynchronous; ends in prepared() or prepareFailed().
     Q_INVOKABLE void prepare();
     Q_INVOKABLE void cancel();

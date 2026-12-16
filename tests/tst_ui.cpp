@@ -166,12 +166,13 @@ struct Rig
         QQuickItem *content = list->property("contentItem").value<QQuickItem *>();
         if (!content)
             return nullptr;
-        // The content item also holds a zero-width placeholder; rows are the
-        // visible children, top to bottom.
+        // The content item also holds placeholders that are not delegates;
+        // the view stacks its delegates above them. Rows are the visible
+        // delegates, top to bottom.
         QList<QQuickItem *> rows;
         const auto children = content->childItems();
         for (QQuickItem *child : children) {
-            if (child->width() > 0)
+            if (child->width() > 0 && child->z() > 0)
                 rows.append(child);
         }
         std::sort(rows.begin(), rows.end(),
@@ -460,12 +461,38 @@ private slots:
         QVERIFY(qAbs(rig().backend()->gain - 0.36) < 1e-6);
         QTRY_COMPARE(rig().client->selected(), QStringLiteral("C8:24:78:B6:4D:20"));
 
-        // The speaker is the first row, and picking it goes back to it.
+        // The speaker is the first row, and picking it goes back to it. A
+        // chosen speaker that is not connected is not listed.
         rig().clickNamed("libraryOutput");
-        QCOMPARE(rig().item("outputList")->property("count").toInt(), 2);
+        QCOMPARE(rig().item("outputList")->property("count").toInt(), 1);
         rig().clickRow("outputList", 0);
         QCOMPARE(rig().viewName(), QStringLiteral("library"));
         QTRY_COMPARE(rig().output->selected(), QStringLiteral("speaker"));
+    }
+
+    void onlyConnectedSpeakersAreOffered()
+    {
+        const auto device = [](const QString &name, const QString &address, bool connected) {
+            return QVariantMap{{"name", name}, {"address", address},
+                               {"connected", connected}, {"path", QString()}};
+        };
+        // Set the view directly: opening it asks BlueZ again, and the test
+        // machine has none.
+        rig().root()->setProperty("view", QStringLiteral("output"));
+        rig().output->setDevices({device("EDIFIER", "C8:24:78:B6:4D:20", false),
+                                  device("JBL Go", "11:22:33:44:55:66", true)}, true);
+        QTRY_COMPARE(rig().item("outputList")->property("count").toInt(), 2);
+        QVERIFY(!rig().item("outputNote")->isVisible());
+        QTRY_VERIFY(rig().rowItem("outputList", 1));
+        rig().clickRow("outputList", 1);
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QTRY_COMPARE(rig().output->selected(), QStringLiteral("11:22:33:44:55:66"));
+
+        rig().root()->setProperty("view", QStringLiteral("output"));
+        rig().output->setDevices({device("EDIFIER", "C8:24:78:B6:4D:20", false),
+                                  device("JBL Go", "11:22:33:44:55:66", false)}, true);
+        QTRY_COMPARE(rig().item("outputList")->property("count").toInt(), 1);
+        QVERIFY(rig().item("outputNote")->isVisible());
     }
 
     void closingTheWindowLeavesTheMusicPlaying()

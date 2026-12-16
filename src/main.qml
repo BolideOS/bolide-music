@@ -156,19 +156,17 @@ Application {
     readonly property var outputOptions: {
         var list = [{ value: "speaker", text: musicWords.speaker }]
         var devices = musicClient.devices
-        var found = false
+        // Only a speaker that is connected right now can play; a paired one
+        // that is off or out of range would just be silence.
         for (var i = 0; i < devices.length; ++i) {
-            list.push({ value: devices[i].address, text: devices[i].name })
-            if (devices[i].address === musicClient.selected)
-                found = true
+            if (devices[i].connected)
+                list.push({ value: devices[i].address, text: devices[i].name })
         }
-        if (!found && musicClient.selected !== "speaker")
-            list.push({ value: musicClient.selected, text: musicClient.selectedName })
         return list
     }
 
     readonly property string outputNote: !musicClient.bluetoothAvailable ? musicWords.bluetoothOff
-        : (musicClient.devices.length === 0 ? musicWords.noSpeakers : "")
+        : (outputOptions.length === 1 ? musicWords.noSpeakers : "")
 
     Item {
         anchors.fill: parent

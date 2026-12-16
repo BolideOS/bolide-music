@@ -24,8 +24,9 @@ the computer.
   page shows the song, its size and where you stopped and asks Keep or Delete.
   Deleting the song that is playing stops the music. Delete cannot be undone.
 - The speaker button in the top-right opens "Play on": the watch speaker or a
-  paired Bluetooth speaker. Pairing is done in Settings. If Bluetooth is off,
-  turn it on in the quick panel.
+  Bluetooth speaker that is connected right now. Connect it first in Settings,
+  Bluetooth; a speaker that is paired but off or out of range is not listed.
+  If Bluetooth is off, turn it on in the quick panel.
 - Music keeps playing when the screen turns off, and when the shell closes the
   app window five seconds later. Open the app again and it shows the song that
   is playing.

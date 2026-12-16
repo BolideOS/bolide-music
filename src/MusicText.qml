@@ -106,9 +106,9 @@ QtObject {
     //% "Bluetooth is off. Turn it on in the quick panel."
     readonly property string bluetoothOff: tr(qsTrId("id-music-bt-off"), "id-music-bt-off",
                                               "Bluetooth is off. Turn it on in the quick panel.")
-    //% "No paired speakers found."
+    //% "No speaker is connected. Connect one in Settings, Bluetooth."
     readonly property string noSpeakers: tr(qsTrId("id-music-no-speakers"), "id-music-no-speakers",
-                                            "No paired speakers found.")
+                                            "No speaker is connected. Connect one in Settings, Bluetooth.")
     //% "Starting audio..."
     readonly property string starting: tr(qsTrId("id-music-starting"), "id-music-starting", "Starting audio...")
 
