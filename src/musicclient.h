@@ -26,6 +26,14 @@ class MusicClient : public QObject
     Q_PROPERTY(QString selectedName READ selectedName NOTIFY changed)
     Q_PROPERTY(bool bluetoothAvailable READ bluetoothAvailable NOTIFY changed)
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
+    // The Wi-Fi upload page: off | starting | waiting | ready | error. The URL
+    // and the PIN are set only while it runs, the error code only after a
+    // failure, and the revision grows with every song added or deleted.
+    Q_PROPERTY(QString uploadState READ uploadState NOTIFY changed)
+    Q_PROPERTY(QString uploadUrl READ uploadUrl NOTIFY changed)
+    Q_PROPERTY(QString uploadPin READ uploadPin NOTIFY changed)
+    Q_PROPERTY(QString uploadError READ uploadError NOTIFY changed)
+    Q_PROPERTY(int uploadRevision READ uploadRevision NOTIFY changed)
     Q_PROPERTY(qreal position READ position NOTIFY positionChanged)
     Q_PROPERTY(qreal duration READ duration NOTIFY positionChanged)
     // Set while the player is on screen: the position is then polled once a
@@ -48,6 +56,11 @@ public:
     QString selectedName() const { return m_state.value(QStringLiteral("selectedName")).toString(); }
     bool bluetoothAvailable() const { return m_state.value(QStringLiteral("bluetoothAvailable")).toBool(); }
     QVariantList devices() const { return m_state.value(QStringLiteral("devices")).toList(); }
+    QString uploadState() const { return upload(QStringLiteral("state"), QStringLiteral("off")).toString(); }
+    QString uploadUrl() const { return upload(QStringLiteral("url")).toString(); }
+    QString uploadPin() const { return upload(QStringLiteral("pin")).toString(); }
+    QString uploadError() const { return upload(QStringLiteral("error")).toString(); }
+    int uploadRevision() const { return upload(QStringLiteral("revision"), 0).toInt(); }
     qreal position() const { return m_state.value(QStringLiteral("position"), 0).toReal(); }
     qreal duration() const { return m_state.value(QStringLiteral("duration"), 0).toReal(); }
     bool tracking() const { return m_tracking; }
@@ -63,6 +76,8 @@ public:
     Q_INVOKABLE void adjustVolume(qreal delta) { send(QStringLiteral("AdjustVolume"), {delta}); }
     Q_INVOKABLE void setOutput(const QString &selected) { send(QStringLiteral("SetOutput"), {selected}); }
     Q_INVOKABLE void refreshDevices() { send(QStringLiteral("RefreshDevices")); }
+    Q_INVOKABLE void startUpload() { send(QStringLiteral("StartUpload")); }
+    Q_INVOKABLE void stopUpload() { send(QStringLiteral("StopUpload")); }
 
 signals:
     void changed();
@@ -70,6 +85,10 @@ signals:
     void trackingChanged();
 
 private:
+    QVariant upload(const QString &key, const QVariant &fallback = QVariant()) const
+    {
+        return m_state.value(QStringLiteral("upload")).toMap().value(key, fallback);
+    }
     void send(const QString &method, const QVariantList &args = QVariantList());
     void apply(const QString &snapshot);
     void fail();

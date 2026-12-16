@@ -1,9 +1,13 @@
 #include "audiooutput.h"
 #include "audiosession.h"
+#include "musiclibrary.h"
 #include "musicplayer.h"
 #include "musicservice.h"
 #include "powerdaudiolease.h"
 #include "qtmediabackend.h"
+#include "uploadserver.h"
+#include "uploadsession.h"
+#include "wifinetwork.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -48,12 +52,24 @@ int main(int argc, char *argv[])
     MusicPlayer player(&session, &output, &backend);
     MusicService service(&player);
 
+    // Adding songs over Wi-Fi: one run at a time, started from the app and
+    // ended by the user or by its own quiet-time limit.
+    UploadServer uploadServer(MusicLibrary::defaultDirectory(),
+                              MusicLibrary::kDefaultQuotaBytes);
+    WifiNetwork wifi;
+    PowerdAudioLease uploadLease(new PowerdBusAudioLeaseTransport(),
+                                 QStringLiteral("Wake"));
+    UploadSession upload(&uploadServer, &wifi, &uploadLease);
+    service.setUpload(&upload);
+
     QObject::connect(&service, &MusicService::quitRequested, &app,
                      &QCoreApplication::quit);
     // Hand the lease back before exiting so PulseAudio and the Bluetooth link
     // do not outlive the service.
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player,
                      &MusicPlayer::releaseAudio);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &upload,
+                     &UploadSession::stop);
 
     if (pipe(g_signalPipe) == 0) {
         auto *notifier = new QSocketNotifier(g_signalPipe[0],

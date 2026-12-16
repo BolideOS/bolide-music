@@ -1,4 +1,4 @@
-find_package(Qt5 REQUIRED COMPONENTS Core DBus Qml Quick Multimedia)
+find_package(Qt5 REQUIRED COMPONENTS Core DBus Network Qml Quick Multimedia)
 
 find_package(Qt5QuickCompiler)
 if(Qt5QuickCompiler_FOUND)
@@ -20,11 +20,17 @@ add_library(bolide-music-core STATIC
 	musicservice.cpp
 	musictransport.cpp
 	playbackbackend.h
-	powerdaudiolease.cpp)
+	powerdaudiolease.cpp
+	uploadnetwork.h
+	uploadpage.h
+	uploadserver.cpp
+	uploadsession.cpp
+	wifinetwork.cpp)
 set_target_properties(bolide-music-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(bolide-music-core PUBLIC
 	Qt5::Core
-	Qt5::DBus)
+	Qt5::DBus
+	Qt5::Network)
 
 # The window (loaded by invoker): the library list and a remote control for the
 # service. The shell closes this window when the display turns off.

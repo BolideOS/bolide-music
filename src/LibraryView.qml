@@ -37,6 +37,7 @@ Item {
     signal playToggled()
     signal nowPlayingClicked()
     signal outputClicked()
+    signal addClicked()
 
     Item {
         id: header
@@ -56,7 +57,7 @@ Item {
         Column {
             anchors {
                 left: parent.left
-                right: outputButton.left
+                right: addButton.left
                 verticalCenter: parent.verticalCenter
             }
 
@@ -80,6 +81,20 @@ Item {
                 font.pixelSize: view.style.fontSmall
                 elide: Text.ElideRight
             }
+        }
+
+        PillButton {
+            id: addButton
+
+            objectName: "libraryAdd"
+
+            style: view.style
+            iconName: "ios-add-circle-outline"
+            anchors {
+                right: outputButton.left
+                verticalCenter: parent.verticalCenter
+            }
+            onClicked: view.addClicked()
         }
 
         PillButton {
@@ -193,6 +208,18 @@ Item {
             font.pixelSize: view.style.fontSmall
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
+        }
+
+        PillButton {
+            objectName: "libraryAddEmpty"
+
+            style: view.style
+            text: view.words.uploadTitle
+            iconName: "ios-add-circle-outline"
+            fill: view.style.primaryFill
+            pressedFill: view.style.primaryFillPressed
+            anchors.horizontalCenter: parent.horizontalCenter
+            onClicked: view.addClicked()
         }
     }
 

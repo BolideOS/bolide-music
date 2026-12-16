@@ -8,6 +8,7 @@
 #include <QVariantMap>
 
 class MusicPlayer;
+class UploadSession;
 
 // org.bolideos.Music on the session bus: the app's remote control for the
 // headless MusicPlayer. Every method returns the fresh state as JSON, and
@@ -15,7 +16,7 @@ class MusicPlayer;
 // changes (the app polls for the position, only while it is on screen).
 //
 // The service exits a while after the audio path went down with nothing
-// playing; the bus starts it again on the next call.
+// playing and no upload is running; the bus starts it again on the next call.
 class MusicService : public QObject
 {
     Q_OBJECT
@@ -32,6 +33,9 @@ public:
     explicit MusicService(MusicPlayer *player, QObject *parent = nullptr);
 
     void setQuitIdleMs(int ms) { m_quitTimer.setInterval(ms); }
+    // Adds the Wi-Fi upload to the state as "upload" and keeps the service
+    // alive while it runs. Not owned.
+    void setUpload(UploadSession *upload);
     static QString toJson(const QVariantMap &map);
 
 public slots:
@@ -45,6 +49,8 @@ public slots:
     Q_SCRIPTABLE QString SetOutput(const QString &selected);
     Q_SCRIPTABLE QString RefreshDevices();
     Q_SCRIPTABLE QString ReleaseAudio();
+    Q_SCRIPTABLE QString StartUpload();
+    Q_SCRIPTABLE QString StopUpload();
 
 signals:
     Q_SCRIPTABLE void Changed(const QString &snapshot);
@@ -53,9 +59,11 @@ signals:
 
 private:
     QString reply();
+    QString currentJson() const;
     void armQuitTimer();
 
     MusicPlayer *m_player;
+    UploadSession *m_upload = nullptr;
     QTimer m_quitTimer;
 };
 

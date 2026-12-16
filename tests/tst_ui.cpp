@@ -1,9 +1,12 @@
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -13,12 +16,15 @@
 #include "audiosession.h"
 #include "directtransport.h"
 #include "fakebackend.h"
+#include "fakenetwork.h"
 #include "faketransport.h"
 #include "musicclient.h"
 #include "musiclibrary.h"
 #include "musicplayer.h"
 #include "musicservice.h"
 #include "powerdaudiolease.h"
+#include "uploadserver.h"
+#include "uploadsession.h"
 
 namespace {
 
@@ -62,12 +68,32 @@ struct Service
     std::unique_ptr<MusicPlayer> player;
     std::unique_ptr<MusicService> service;
 
-    Service(PowerdAudioLease *lease, AudioOutput *output)
+    Service(PowerdAudioLease *lease, AudioOutput *output, UploadSession *upload = nullptr)
         : session(new AudioSession(lease, output)),
           backend(new FakeBackend),
           player(new MusicPlayer(session.get(), output, backend.get())),
           service(new MusicService(player.get()))
     {
+        service->setUpload(upload);
+    }
+};
+
+// The Wi-Fi upload on fakes for the radio and the wake lease.
+struct Upload
+{
+    UploadServer server;
+    FakeNetwork net;
+    FakeTransport *wake;
+    PowerdAudioLease lease;
+    UploadSession session;
+
+    explicit Upload(const QString &musicDir)
+        : server(musicDir, 1024LL * 1024),
+          wake(new FakeTransport),
+          lease(wake, QStringLiteral("Wake")),
+          session(&server, &net, &lease)
+    {
+        server.setFreeSpaceMarginBytes(0);
     }
 };
 
@@ -82,6 +108,7 @@ struct Rig
     std::unique_ptr<AudioOutput> output;
     FakeTransport *powerd = nullptr;
     std::unique_ptr<PowerdAudioLease> lease;
+    std::unique_ptr<Upload> upload;
     std::unique_ptr<Service> music;
     std::unique_ptr<Service> restarted;
     DirectTransport *transport = nullptr;
@@ -186,7 +213,9 @@ private:
         m_rig->output.reset(new AudioOutput(m_rig->path("settings.ini")));
         m_rig->powerd = new FakeTransport;
         m_rig->lease.reset(new PowerdAudioLease(m_rig->powerd));
-        m_rig->music.reset(new Service(m_rig->lease.get(), m_rig->output.get()));
+        m_rig->upload.reset(new Upload(m_rig->path("music")));
+        m_rig->music.reset(new Service(m_rig->lease.get(), m_rig->output.get(),
+                                       &m_rig->upload->session));
         m_rig->transport = new DirectTransport(m_rig->music->service.get());
         m_rig->library->refresh();
 
@@ -454,7 +483,12 @@ private slots:
         };
 
         // The library has no song playing: only the output button.
-        checkPills({"libraryOutput"});
+        checkPills({"libraryOutput", "libraryAdd"});
+        QVERIFY(rig().item("libraryAdd")->mapToScene(QPointF(0, 0)).y() >= edge);
+        // Neither pill is squeezed out of the header or onto the other.
+        QVERIFY(rig().item("libraryAdd")->mapToScene(QPointF(0, 0)).x()
+                + rig().item("libraryAdd")->width()
+                <= rig().item("libraryOutput")->mapToScene(QPointF(0, 0)).x());
         QVERIFY(rig().item("libraryOutput")->mapToScene(QPointF(0, 0)).y() >= edge);
 
         startFirstSong();
@@ -467,7 +501,7 @@ private slots:
         rig().clickNamed("playerBack");
         QCOMPARE(rig().viewName(), QStringLiteral("library"));
         QTRY_VERIFY(rig().item("libraryNowPlaying")->isVisible());
-        checkPills({"libraryOutput", "libraryPlay"});
+        checkPills({"libraryOutput", "libraryAdd", "libraryPlay"});
 
         rig().clickNamed("libraryOutput");
         QCOMPARE(rig().viewName(), QStringLiteral("output"));
@@ -475,6 +509,132 @@ private slots:
         const QPointF outputBack = rig().item("outputBack")->mapToScene(QPointF(0, 0));
         QVERIFY(outputBack.x() >= edge);
         QVERIFY(outputBack.y() >= edge);
+
+        rig().clickNamed("outputBack");
+        rig().clickNamed("libraryAdd");
+        QCOMPARE(rig().viewName(), QStringLiteral("upload"));
+        checkPills({"uploadBack", "uploadStop"});
+        const QPointF uploadBack = rig().item("uploadBack")->mapToScene(QPointF(0, 0));
+        QVERIFY(uploadBack.x() >= edge);
+        QVERIFY(uploadBack.y() >= edge);
+    }
+
+    void theServiceReportsTheUploadAndDoesNotQuitWhileItRuns()
+    {
+        MusicService *service = rig().music->service.get();
+        service->setQuitIdleMs(150);
+        QSignalSpy quit(service, &MusicService::quitRequested);
+
+        const QJsonObject idle = QJsonDocument::fromJson(service->Snapshot().toUtf8()).object();
+        QCOMPARE(idle.value("upload").toObject().value("state").toString(), QStringLiteral("off"));
+
+        service->StartUpload();
+        QTRY_VERIFY(rig().upload->session.active());
+        emit rig().upload->net.addressReady(QStringLiteral("192.168.1.5"));
+        const QJsonObject up = QJsonDocument::fromJson(service->Snapshot().toUtf8()).object();
+        QCOMPARE(up.value("upload").toObject().value("state").toString(), QStringLiteral("ready"));
+        QCOMPARE(up.value("upload").toObject().value("pin").toString().size(), 6);
+
+        QTest::qWait(500);
+        QVERIFY(quit.isEmpty());
+
+        service->StopUpload();
+        QVERIFY(quit.wait(2000));
+    }
+
+    void theEmptyLibraryOffersAddingSongs()
+    {
+        buildRig(0);
+        QVERIFY(rig().item("libraryAddEmpty")->isVisible());
+        QVERIFY(rig().item("libraryAddEmpty")->height() >= 44);
+        rig().clickNamed("libraryAddEmpty");
+        QCOMPARE(rig().viewName(), QStringLiteral("upload"));
+        QVERIFY(rig().transport->methods.contains("StartUpload"));
+    }
+
+    void theUploadViewShowsTheAddressAndPinAndStopEndsIt()
+    {
+        rig().clickNamed("libraryAdd");
+        QCOMPARE(rig().viewName(), QStringLiteral("upload"));
+        QTRY_VERIFY(rig().upload->session.active());
+        QTRY_VERIFY(rig().item("uploadProgress")->isVisible());
+        QCOMPARE(rig().text("uploadProgress"), QStringLiteral("Connecting to Wi-Fi..."));
+        QVERIFY(!rig().item("uploadAddress")->isVisible());
+
+        emit rig().upload->net.addressReady(QStringLiteral("192.168.1.5"));
+        const QString port = QString::number(rig().upload->server.port());
+        QTRY_COMPARE(rig().text("uploadAddress"), QStringLiteral("192.168.1.5:") + port);
+        const QString pin = rig().upload->session.snapshot().value("pin").toString();
+        QCOMPARE(rig().text("uploadPin"), pin.left(3) + " " + pin.mid(3));
+        QVERIFY(!rig().item("uploadProgress")->isVisible());
+        QVERIFY(!rig().item("uploadRetry")->isVisible());
+
+        rig().clickNamed("uploadStop");
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QTRY_VERIFY(!rig().upload->session.active());
+        QVERIFY(rig().transport->methods.contains("StopUpload"));
+        QVERIFY(rig().upload->net.stops >= 1);
+    }
+
+    void leavingTheUploadViewLeavesItRunningAndReopeningFindsIt()
+    {
+        rig().clickNamed("libraryAdd");
+        QTRY_VERIFY(rig().upload->session.active());
+        emit rig().upload->net.addressReady(QStringLiteral("192.168.1.5"));
+        QTRY_VERIFY(rig().item("uploadAddress")->isVisible());
+
+        rig().clickNamed("uploadBack");
+        QCOMPARE(rig().viewName(), QStringLiteral("library"));
+        QVERIFY(rig().upload->session.active());
+
+        // The shell closes the window after the display turns off; the
+        // service and the upload go on, and the new window shows it.
+        rig().closeWindow();
+        QVERIFY(rig().openWindow());
+        QTRY_COMPARE(rig().viewName(), QStringLiteral("upload"));
+        QVERIFY(rig().item("uploadAddress")->isVisible());
+        QVERIFY(rig().upload->session.active());
+    }
+
+    void aFailedUploadIsExplainedAndCanBeRetried()
+    {
+        rig().clickNamed("libraryAdd");
+        QTRY_VERIFY(rig().upload->session.active());
+        emit rig().upload->net.failed(QStringLiteral("airplane"));
+        QTRY_VERIFY(rig().item("uploadError")->isVisible());
+        QCOMPARE(rig().text("uploadError"),
+                 QStringLiteral("Airplane mode is on. Turn it off to add songs."));
+        QVERIFY(!rig().item("uploadStop")->isVisible());
+
+        rig().clickNamed("uploadRetry");
+        QTRY_COMPARE(rig().upload->net.starts, 2);
+        QTRY_VERIFY(rig().item("uploadProgress")->isVisible());
+        QVERIFY(!rig().item("uploadError")->isVisible());
+    }
+
+    void anUnreachableServiceIsReportedOnTheUploadView()
+    {
+        rig().transport->reachable = false;
+        rig().clickNamed("libraryAdd");
+        QTRY_VERIFY(rig().item("uploadRetry")->isVisible());
+        QCOMPARE(rig().text("uploadError"), QStringLiteral("Could not start the upload page."));
+    }
+
+    void songsAddedFromTheBrowserAppearInTheList()
+    {
+        QCOMPARE(rig().item("libraryList")->property("count").toInt(), 3);
+        rig().clickNamed("libraryAdd");
+        QTRY_VERIFY(rig().upload->session.active());
+        emit rig().upload->net.addressReady(QStringLiteral("127.0.0.1"));
+
+        const QByteArray pin = rig().upload->session.snapshot().value("pin").toString().toUtf8();
+        QTcpSocket client;
+        client.connectToHost(QStringLiteral("127.0.0.1"), rig().upload->server.port());
+        QVERIFY(client.waitForConnected(2000));
+        client.write("PUT /api/upload?name=Song%20D.mp3 HTTP/1.1\r\nHost: watch\r\nX-Pin: " + pin
+                     + "\r\nContent-Length: 2048\r\n\r\n" + QByteArray(2048, 'x'));
+        QTRY_COMPARE_WITH_TIMEOUT(rig().item("libraryList")->property("count").toInt(), 4, 5000);
+        QCOMPARE(rig().library->tracks().size(), 4);
     }
 };
 

@@ -54,6 +54,10 @@ public:
             reply = m_service->SetOutput(args.value(0).toString());
         else if (method == QLatin1String("RefreshDevices"))
             reply = m_service->RefreshDevices();
+        else if (method == QLatin1String("StartUpload"))
+            reply = m_service->StartUpload();
+        else if (method == QLatin1String("StopUpload"))
+            reply = m_service->StopUpload();
         else if (method == QLatin1String("ReleaseAudio"))
             reply = m_service->ReleaseAudio();
         else

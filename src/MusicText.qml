@@ -29,9 +29,62 @@ QtObject {
     readonly property string title: tr(qsTrId("id-music-title"), "id-music-title", "Songs")
     //% "No music yet"
     readonly property string emptyTitle: tr(qsTrId("id-music-empty-title"), "id-music-empty-title", "No music yet")
-    //% "Copy songs from your computer with bolide-music-push."
+    //% "Add songs over Wi-Fi from your computer."
     readonly property string emptyBody: tr(qsTrId("id-music-empty-body"), "id-music-empty-body",
-                                           "Copy songs from your computer with bolide-music-push.")
+                                           "Add songs over Wi-Fi from your computer.")
+    //% "Add songs"
+    readonly property string uploadTitle: tr(qsTrId("id-music-upload-title"), "id-music-upload-title", "Add songs")
+    //% "Connecting to Wi-Fi..."
+    readonly property string uploadStarting: tr(qsTrId("id-music-upload-starting"), "id-music-upload-starting",
+                                                "Connecting to Wi-Fi...")
+    //% "Wi-Fi lost. Reconnecting..."
+    readonly property string uploadJoining: tr(qsTrId("id-music-upload-joining"), "id-music-upload-joining",
+                                               "Wi-Fi lost. Reconnecting...")
+    //% "On a computer on the same Wi-Fi, open"
+    readonly property string uploadOpen: tr(qsTrId("id-music-upload-open"), "id-music-upload-open",
+                                            "On a computer on the same Wi-Fi, open")
+    //% "PIN"
+    readonly property string uploadPin: tr(qsTrId("id-music-upload-pin"), "id-music-upload-pin", "PIN")
+    //% "mp3, flac, ogg or wav"
+    readonly property string uploadFormats: tr(qsTrId("id-music-upload-formats"), "id-music-upload-formats",
+                                               "mp3, flac, ogg or wav")
+    //% "Stop"
+    readonly property string uploadStop: tr(qsTrId("id-music-upload-stop"), "id-music-upload-stop", "Stop")
+    //% "Try again"
+    readonly property string uploadRetry: tr(qsTrId("id-music-upload-retry"), "id-music-upload-retry", "Try again")
+
+    function uploadErrorText(code) {
+        switch (code) {
+        case "airplane":
+            //% "Airplane mode is on. Turn it off to add songs."
+            return tr(qsTrId("id-music-upload-err-airplane"), "id-music-upload-err-airplane",
+                      "Airplane mode is on. Turn it off to add songs.")
+        case "no-network":
+            //% "No Wi-Fi network joined. Join one in Settings, then try again."
+            return tr(qsTrId("id-music-upload-err-network"), "id-music-upload-err-network",
+                      "No Wi-Fi network joined. Join one in Settings, then try again.")
+        case "radio":
+            //% "Could not turn Wi-Fi on."
+            return tr(qsTrId("id-music-upload-err-radio"), "id-music-upload-err-radio",
+                      "Could not turn Wi-Fi on.")
+        case "idle":
+            //% "Stopped after a few quiet minutes."
+            return tr(qsTrId("id-music-upload-err-idle"), "id-music-upload-err-idle",
+                      "Stopped after a few quiet minutes.")
+        case "limit":
+            //% "Stopped after 30 minutes."
+            return tr(qsTrId("id-music-upload-err-limit"), "id-music-upload-err-limit",
+                      "Stopped after 30 minutes.")
+        case "power":
+            //% "Could not keep the watch awake."
+            return tr(qsTrId("id-music-upload-err-power"), "id-music-upload-err-power",
+                      "Could not keep the watch awake.")
+        default:
+            //% "Could not start the upload page."
+            return tr(qsTrId("id-music-upload-err-server"), "id-music-upload-err-server",
+                      "Could not start the upload page.")
+        }
+    }
     //% "Library is over its size limit"
     readonly property string overQuota: tr(qsTrId("id-music-over-quota"), "id-music-over-quota",
                                            "Library is over its size limit")

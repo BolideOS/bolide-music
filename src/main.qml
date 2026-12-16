@@ -28,7 +28,7 @@ Application {
     centerColor: "#1B1033"
     outerColor: "#07030F"
 
-    // library | player | output
+    // library | player | output | upload
     property string view: "library"
 
     readonly property var tracks: musicLibrary.tracks
@@ -54,25 +54,48 @@ Application {
 
     Component.onCompleted: musicClient.refresh()
 
-    // The first state after launch: a song is already loaded, go straight to it.
+    // The first state after launch: a song is already loaded, or an upload is
+    // running (the service outlives this window): go straight to it.
     property bool firstState: true
     property string lastPath: ""
+    property int lastRevision: 0
 
     Connections {
         target: musicClient
 
         function onChanged() {
             var path = musicClient.path
+            var uploading = musicClient.uploadState === "starting"
+                || musicClient.uploadState === "waiting"
+                || musicClient.uploadState === "ready"
             if (app.firstState) {
                 app.firstState = false
-                if (path !== "" && app.view === "library")
+                if (uploading && app.view === "library")
+                    app.view = "upload"
+                else if (path !== "" && app.view === "library")
                     app.view = "player"
+                app.lastRevision = musicClient.uploadRevision
             } else if (path === "" && app.lastPath !== "" && app.view === "player") {
                 // The service restarted and forgot the song: nothing to show.
                 app.view = "library"
             }
             app.lastPath = path
+            if (musicClient.uploadRevision !== app.lastRevision) {
+                // A song was added or deleted from the browser.
+                app.lastRevision = musicClient.uploadRevision
+                musicLibrary.refresh()
+            }
         }
+    }
+
+    function openUpload() {
+        musicClient.startUpload()
+        view = "upload"
+    }
+
+    function stopUpload() {
+        musicClient.stopUpload()
+        view = "library"
     }
 
     function playIndex(i) {
@@ -132,6 +155,7 @@ Application {
             onPlayToggled: musicClient.toggle()
             onNowPlayingClicked: app.view = "player"
             onOutputClicked: app.openOutput()
+            onAddClicked: app.openUpload()
         }
 
         PlayerView {
@@ -166,6 +190,23 @@ Application {
                 note: app.outputNote
                 onBackClicked: app.view = "library"
                 onChosen: app.chooseOutput(value)
+            }
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: app.view === "upload"
+            visible: active
+            sourceComponent: UploadView {
+                style: musicStyle
+                words: musicWords
+                phase: musicClient.uploadState
+                url: musicClient.uploadUrl
+                pin: musicClient.uploadPin
+                error: musicClient.uploadError
+                onBackClicked: app.view = "library"
+                onStopClicked: app.stopUpload()
+                onRetryClicked: musicClient.startUpload()
             }
         }
     }

@@ -6,7 +6,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt5 COMPONENTS Core DBus Test REQUIRED)
+find_package(Qt5 COMPONENTS Core DBus Network Test REQUIRED)
 
 enable_testing()
 
@@ -48,16 +48,46 @@ set(PLAYER_SOURCES
     ../src/playbackbackend.h
     ../src/powerdaudiolease.cpp
     ../src/powerdaudiolease.h
+    ../src/uploadnetwork.h
+    ../src/uploadpage.h
+    ../src/uploadserver.cpp
+    ../src/uploadserver.h
+    ../src/uploadsession.cpp
+    ../src/uploadsession.h
     faketransport.h
     fakebackend.h)
 
 add_executable(tst_musicplayer tst_musicplayer.cpp ${PLAYER_SOURCES})
 target_include_directories(tst_musicplayer PRIVATE ../src .)
-target_link_libraries(tst_musicplayer PRIVATE Qt5::Core Qt5::DBus Qt5::Test)
+target_link_libraries(tst_musicplayer PRIVATE Qt5::Core Qt5::DBus Qt5::Network Qt5::Test)
 target_compile_definitions(tst_musicplayer PRIVATE
     FAKE_PACTL=\"${CMAKE_CURRENT_SOURCE_DIR}/fake-pactl.sh\")
 add_test(NAME tst_musicplayer COMMAND tst_musicplayer)
 set_tests_properties(tst_musicplayer PROPERTIES ENVIRONMENT
+    "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The upload server on real localhost sockets and a temporary directory, and
+# the upload session and Wi-Fi bring-up on fakes for the radio and the lease.
+add_executable(tst_upload
+    tst_upload.cpp
+    fakenetwork.h
+    faketransport.h
+    ../src/musiclibrary.cpp
+    ../src/musiclibrary.h
+    ../src/powerdaudiolease.cpp
+    ../src/powerdaudiolease.h
+    ../src/uploadnetwork.h
+    ../src/uploadpage.h
+    ../src/uploadserver.cpp
+    ../src/uploadserver.h
+    ../src/uploadsession.cpp
+    ../src/uploadsession.h
+    ../src/wifinetwork.cpp
+    ../src/wifinetwork.h)
+target_include_directories(tst_upload PRIVATE ../src .)
+target_link_libraries(tst_upload PRIVATE Qt5::Core Qt5::DBus Qt5::Network Qt5::Test)
+add_test(NAME tst_upload COMMAND tst_upload)
+set_tests_properties(tst_upload PROPERTIES ENVIRONMENT
     "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent")
 
 # The QML on its real backends. The UiScale singleton is the unmodified one
@@ -81,7 +111,7 @@ add_executable(tst_ui
     ../src/musictransport.h
     ${PLAYER_SOURCES})
 target_include_directories(tst_ui PRIVATE ../src .)
-target_link_libraries(tst_ui PRIVATE Qt5::Core Qt5::DBus Qt5::Gui Qt5::Qml Qt5::Quick Qt5::Test)
+target_link_libraries(tst_ui PRIVATE Qt5::Core Qt5::DBus Qt5::Gui Qt5::Network Qt5::Qml Qt5::Quick Qt5::Test)
 target_compile_definitions(tst_ui PRIVATE
     FAKE_PACTL=\"${CMAKE_CURRENT_SOURCE_DIR}/fake-pactl.sh\"
     MAIN_QML=\"${CMAKE_CURRENT_SOURCE_DIR}/../src/main.qml\"

@@ -1,8 +1,9 @@
 # bolide-music
 
 A music player for the BolideOS watch (AsteroidOS based). The watch has little
-storage, so the library is a folder with a hard size limit, and songs are
-converted to small MP3s on the computer before they are copied over.
+storage, so the library is a folder with a hard size limit. Songs get there
+over Wi-Fi from a browser, or by cable after being converted to small MP3s on
+the computer.
 
 > **Status: in development.** Host-tested; see "Verified / not verified".
 
@@ -30,6 +31,30 @@ converted to small MP3s on the computer before they are copied over.
 
 ## Putting songs on the watch
 
+### Over Wi-Fi (no cable)
+
+In Songs tap the **+** button (or "Add songs" when the library is empty). The
+watch turns Wi-Fi on, joins a network it already knows, and shows an address
+and a six-digit PIN. On a computer or phone on the **same Wi-Fi**, open that
+address in a browser, enter the PIN, then drag in mp3, flac, ogg or wav files
+or delete songs. New songs show up in the list as soon as they are saved.
+
+- The watch only joins networks that are already saved in Settings → Wi-Fi. It
+  does not host its own hotspot yet.
+- The PIN is new for every run. Five wrong PINs lock the page for a while.
+  Nothing is reachable without the PIN, and the page is plain HTTP on the
+  local network, so use a network you trust.
+- Airplane mode wins: with airplane on, the page does not start and the screen
+  says so. Wi-Fi is turned off again afterwards unless it was already on.
+- Uploads stop at the library limit (1 GiB) and when the storage is nearly
+  full; a rejected file is reported in the browser, never half-saved. Songs
+  are written to a temporary file and renamed when complete.
+- To save battery the page stops by itself after 5 minutes without a request,
+  or after 30 minutes at most, and holds a short powerd wake lease only while
+  it runs. Tap **Stop** (or leave it) and the radio goes down again.
+
+### With a cable
+
 On the computer (needs `adb` and `ffmpeg`):
 
 ```
@@ -45,6 +70,9 @@ Songs are converted to 96 kbit/s stereo MP3 (about 0.7 MB per minute, so
 passes its limit (1 GiB by default, `BOLIDE_MUSIC_QUOTA_MB`). Songs that are
 already on the watch and over the limit are shown with a notice but never
 deleted automatically.
+
+The watch plays mp3, flac, ogg and wav. It cannot decode Opus, AAC or webm, so
+convert those first (the cable tool does this for you).
 
 ## Architecture
 
@@ -69,6 +97,12 @@ bolide-music.so (QML app, started by invoker)      bolide-music-service
 - The app has no timers. It asks the service for a snapshot when it opens,
   receives the service's `Changed` signal, and polls once a second only while
   the player view is open and a song is playing (for the progress bar).
+- The upload page also lives in the service (`UploadSession`), so it survives
+  the app window closing and the service does not quit while it runs. The
+  session asks `WifiNetwork` to turn Wi-Fi on through MCE (the radio-state
+  interface that airplane mode uses), waits for an address on `wlan0`, then
+  starts `UploadServer` on port 8080 (or a free port). Nothing listens or
+  holds a wake lock when it is off.
 
 ## Layout
 
@@ -83,7 +117,12 @@ bolide-music.so (QML app, started by invoker)      bolide-music-service
   asks `AudioOutput` to prepare the chosen output.
 - `src/audiooutput.*` lists paired speakers, connects A2DP over BlueZ, selects
   the PulseAudio sink and reports when it disappears.
-- `src/powerdaudiolease.*` is the lease client (renews at half the TTL).
+- `src/powerdaudiolease.*` is the lease client (renews at half the TTL). It
+  takes the lease kind ("Audio" or "Wake").
+- `src/uploadserver.*` is the small HTTP server (PIN, quota, atomic writes) and
+  `src/uploadpage.h` the page it serves; `src/uploadsession.*` runs it for a
+  limited time over a `UploadNetwork` (`src/wifinetwork.*` on the watch,
+  `tests/fakenetwork.h` in tests).
 - `data/` holds the systemd user unit and the D-Bus activation file.
 - `tools/bolide-music-push` is the computer-side uploader.
 
@@ -91,8 +130,10 @@ bolide-music.so (QML app, started by invoker)      bolide-music-service
 
 `tests/run.sh` builds and runs the Qt tests on the computer: library scan and
 limit, lease renewal with a fake transport, output selection against a fake
-`pactl`, the player and service on a fake decoder, and the real QML driven
-through the real client and service. It never touches a device.
+`pactl`, the player and service on a fake decoder, the upload server over real
+loopback sockets (PIN, lockout, quota, dropped connections, timeouts) with a
+fake radio, and the real QML driven through the real client and service. It
+never touches a device.
 
 `qtmediabackend.cpp` and `service_main.cpp` need QtMultimedia, which the
 computer does not have, so they are compiled only by the image build.
@@ -111,8 +152,11 @@ Verified on the watch:
   exits.
 - The airplane tile shuts every radio down and survives a powerd restart.
   Turning Wi-Fi or Bluetooth on by hand still works inside airplane mode.
+  With a speaker connected and a song playing, turning airplane on took
+  Bluetooth down within 3 s, disconnected the speaker and stopped playback
+  (checked from the service state, not by ear).
 
-Not yet verified on the watch: playback on the watch speaker (audibility),
-airplane mode stopping a connected Bluetooth speaker, renewal of the audio
-lease past five minutes, the library list, next/previous and the volume
-buttons.
+Not yet verified on the watch: the Wi-Fi upload page (the watch has not yet
+been seen to join a network), playback on the watch speaker (audibility),
+renewal of the audio lease past five minutes, the library list,
+next/previous and the volume buttons.

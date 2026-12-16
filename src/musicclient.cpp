@@ -96,6 +96,13 @@ void MusicClient::fail()
     m_state.insert(QStringLiteral("wantPlay"), false);
     m_state.insert(QStringLiteral("connecting"), false);
     m_state.insert(QStringLiteral("notice"), QStringLiteral("no-audio"));
+    // An upload cannot be running in a service that is not there.
+    QVariantMap upload = m_state.value(QStringLiteral("upload")).toMap();
+    upload.insert(QStringLiteral("state"), QStringLiteral("error"));
+    upload.insert(QStringLiteral("error"), QStringLiteral("service"));
+    upload.insert(QStringLiteral("url"), QString());
+    upload.insert(QStringLiteral("pin"), QString());
+    m_state.insert(QStringLiteral("upload"), upload);
     emit changed();
     updatePoll();
 }

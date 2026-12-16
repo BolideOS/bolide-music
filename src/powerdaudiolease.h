@@ -66,8 +66,11 @@ public:
     enum State { Idle, Acquiring, Held };
     Q_ENUM(State)
 
-    // Takes ownership of the transport.
+    // Takes ownership of the transport. `kind` selects the powerd lease API:
+    // "Audio" calls AcquireAudioLease/RenewAudioLease/ReleaseAudioLease, "Wake"
+    // the CPU-only AcquireWakeLease/RenewWakeLease/ReleaseWakeLease.
     explicit PowerdAudioLease(AudioLeaseTransport *transport,
+                              const QString &kind = QStringLiteral("Audio"),
                               QObject *parent = nullptr);
     ~PowerdAudioLease() override;
 
@@ -95,6 +98,7 @@ private:
     void setIdle();
 
     AudioLeaseTransport *m_transport;
+    QString m_kind;
     QTimer m_renewTimer;
     State m_state = Idle;
     QString m_leaseId;

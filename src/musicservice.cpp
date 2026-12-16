@@ -1,6 +1,7 @@
 #include "musicservice.h"
 
 #include "musicplayer.h"
+#include "uploadsession.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,10 +13,30 @@ MusicService::MusicService(MusicPlayer *player, QObject *parent)
     m_quitTimer.setInterval(kQuitIdleMs);
     connect(&m_quitTimer, &QTimer::timeout, this, &MusicService::quitRequested);
     connect(m_player, &MusicPlayer::changed, this, [this] {
-        emit Changed(toJson(m_player->snapshot()));
+        emit Changed(currentJson());
         armQuitTimer();
     });
     armQuitTimer();
+}
+
+void MusicService::setUpload(UploadSession *upload)
+{
+    m_upload = upload;
+    if (!m_upload)
+        return;
+    connect(m_upload, &UploadSession::changed, this, [this] {
+        emit Changed(currentJson());
+        armQuitTimer();
+    });
+    armQuitTimer();
+}
+
+QString MusicService::currentJson() const
+{
+    QVariantMap state = m_player->snapshot();
+    if (m_upload)
+        state.insert(QStringLiteral("upload"), m_upload->snapshot());
+    return toJson(state);
 }
 
 QString MusicService::toJson(const QVariantMap &map)
@@ -26,7 +47,8 @@ QString MusicService::toJson(const QVariantMap &map)
 
 void MusicService::armQuitTimer()
 {
-    if (m_player->idle())
+    const bool uploading = m_upload && m_upload->active();
+    if (m_player->idle() && !uploading)
         m_quitTimer.start();
     else
         m_quitTimer.stop();
@@ -37,7 +59,7 @@ void MusicService::armQuitTimer()
 QString MusicService::reply()
 {
     armQuitTimer();
-    return toJson(m_player->snapshot());
+    return currentJson();
 }
 
 QString MusicService::Snapshot()
@@ -96,5 +118,19 @@ QString MusicService::RefreshDevices()
 QString MusicService::ReleaseAudio()
 {
     m_player->releaseAudio();
+    return reply();
+}
+
+QString MusicService::StartUpload()
+{
+    if (m_upload)
+        m_upload->start();
+    return reply();
+}
+
+QString MusicService::StopUpload()
+{
+    if (m_upload)
+        m_upload->stop();
     return reply();
 }

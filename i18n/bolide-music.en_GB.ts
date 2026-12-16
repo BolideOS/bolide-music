@@ -15,8 +15,8 @@
     </message>
     <message id="id-music-empty-body">
         <location filename="../src/MusicText.qml" line="33"/>
-        <source>Copy songs from your computer with bolide-music-push.</source>
-        <translation>Copy songs from your computer with bolide-music-push.</translation>
+        <source>Add songs over Wi-Fi from your computer.</source>
+        <translation>Add songs over Wi-Fi from your computer.</translation>
     </message>
     <message id="id-music-empty-title">
         <location filename="../src/MusicText.qml" line="31"/>
@@ -77,6 +77,81 @@
         <location filename="../src/MusicText.qml" line="29"/>
         <source>Songs</source>
         <translation>Songs</translation>
+    </message>
+    <message id="id-music-upload-err-airplane">
+        <location filename="../src/MusicText.qml" line="60"/>
+        <source>Airplane mode is on. Turn it off to add songs.</source>
+        <translation>Airplane mode is on. Turn it off to add songs.</translation>
+    </message>
+    <message id="id-music-upload-err-idle">
+        <location filename="../src/MusicText.qml" line="72"/>
+        <source>Stopped after a few quiet minutes.</source>
+        <translation>Stopped after a few quiet minutes.</translation>
+    </message>
+    <message id="id-music-upload-err-limit">
+        <location filename="../src/MusicText.qml" line="76"/>
+        <source>Stopped after 30 minutes.</source>
+        <translation>Stopped after 30 minutes.</translation>
+    </message>
+    <message id="id-music-upload-err-network">
+        <location filename="../src/MusicText.qml" line="64"/>
+        <source>No Wi-Fi network joined. Join one in Settings, then try again.</source>
+        <translation>No Wi-Fi network joined. Join one in Settings, then try again.</translation>
+    </message>
+    <message id="id-music-upload-err-power">
+        <location filename="../src/MusicText.qml" line="80"/>
+        <source>Could not keep the watch awake.</source>
+        <translation>Could not keep the watch awake.</translation>
+    </message>
+    <message id="id-music-upload-err-radio">
+        <location filename="../src/MusicText.qml" line="68"/>
+        <source>Could not turn Wi-Fi on.</source>
+        <translation>Could not turn Wi-Fi on.</translation>
+    </message>
+    <message id="id-music-upload-err-server">
+        <location filename="../src/MusicText.qml" line="84"/>
+        <source>Could not start the upload page.</source>
+        <translation>Could not start the upload page.</translation>
+    </message>
+    <message id="id-music-upload-formats">
+        <location filename="../src/MusicText.qml" line="49"/>
+        <source>mp3, flac, ogg or wav</source>
+        <translation>mp3, flac, ogg or wav</translation>
+    </message>
+    <message id="id-music-upload-joining">
+        <location filename="../src/MusicText.qml" line="41"/>
+        <source>Wi-Fi lost. Reconnecting...</source>
+        <translation>Wi-Fi lost. Reconnecting...</translation>
+    </message>
+    <message id="id-music-upload-open">
+        <location filename="../src/MusicText.qml" line="44"/>
+        <source>On a computer on the same Wi-Fi, open</source>
+        <translation>On a computer on the same Wi-Fi, open</translation>
+    </message>
+    <message id="id-music-upload-pin">
+        <location filename="../src/MusicText.qml" line="47"/>
+        <source>PIN</source>
+        <translation>PIN</translation>
+    </message>
+    <message id="id-music-upload-retry">
+        <location filename="../src/MusicText.qml" line="54"/>
+        <source>Try again</source>
+        <translation>Try again</translation>
+    </message>
+    <message id="id-music-upload-starting">
+        <location filename="../src/MusicText.qml" line="38"/>
+        <source>Connecting to Wi-Fi...</source>
+        <translation>Connecting to Wi-Fi...</translation>
+    </message>
+    <message id="id-music-upload-stop">
+        <location filename="../src/MusicText.qml" line="52"/>
+        <source>Stop</source>
+        <translation>Stop</translation>
+    </message>
+    <message id="id-music-upload-title">
+        <location filename="../src/MusicText.qml" line="36"/>
+        <source>Add songs</source>
+        <translation>Add songs</translation>
     </message>
 </context>
 </TS>

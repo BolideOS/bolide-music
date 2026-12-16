@@ -83,8 +83,8 @@ void PowerdBusAudioLeaseTransport::call(const QString &method,
 }
 
 PowerdAudioLease::PowerdAudioLease(AudioLeaseTransport *transport,
-                                   QObject *parent)
-    : QObject(parent), m_transport(transport)
+                                   const QString &kind, QObject *parent)
+    : QObject(parent), m_transport(transport), m_kind(kind)
 {
     m_transport->setParent(this);
     m_renewTimer.setSingleShot(true);
@@ -112,7 +112,7 @@ void PowerdAudioLease::startAcquire()
     const quint64 generation = ++m_generation;
     QPointer<PowerdAudioLease> self(this);
     m_transport->call(
-        QStringLiteral("AcquireAudioLease"),
+        QStringLiteral("Acquire%1Lease").arg(m_kind),
         {m_purpose, m_requestedTtlMs},
         [self, generation](const QString &reply, bool failed) {
             if (self)
@@ -153,7 +153,7 @@ void PowerdAudioLease::renew()
     const quint64 generation = m_generation;
     QPointer<PowerdAudioLease> self(this);
     m_transport->call(
-        QStringLiteral("RenewAudioLease"), {m_leaseId, m_requestedTtlMs},
+        QStringLiteral("Renew%1Lease").arg(m_kind), {m_leaseId, m_requestedTtlMs},
         [self, generation](const QString &reply, bool failed) {
             if (self)
                 self->onRenewReply(generation, reply, failed);
@@ -215,5 +215,6 @@ void PowerdAudioLease::setIdle()
 
 void PowerdAudioLease::sendRelease(const QString &leaseId)
 {
-    m_transport->call(QStringLiteral("ReleaseAudioLease"), {leaseId}, nullptr);
+    m_transport->call(QStringLiteral("Release%1Lease").arg(m_kind), {leaseId},
+                      nullptr);
 }
