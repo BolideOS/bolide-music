@@ -170,6 +170,29 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(session.state(), AudioSession::Ready, 8000);
         session.stop();
     }
+    void repreparingKeepsTheLeaseSoPulseAudioStaysUp()
+    {
+        auto *transport = new FakeTransport;
+        PowerdAudioLease lease(transport);
+        AudioOutput output(path("reprepare.ini"));
+        AudioSession session(&lease, &output);
+
+        session.reprepare();
+        QCOMPARE(session.state(), AudioSession::Idle);
+
+        writeFile(path("up"), "x");
+        session.start();
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), AudioSession::Ready, 8000);
+
+        session.reprepare();
+        QCOMPARE(session.state(), AudioSession::Starting);
+        QVERIFY(lease.held());
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), AudioSession::Ready, 8000);
+        QVERIFY(lease.held());
+        QCOMPARE(transport->methods.count(QStringLiteral("AcquireAudioLease")), 1);
+        QVERIFY(!transport->methods.contains(QStringLiteral("ReleaseAudioLease")));
+        session.stop();
+    }
 };
 
 QTEST_MAIN(TstAudio)

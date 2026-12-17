@@ -39,6 +39,10 @@ public:
     Q_INVOKABLE void start();
     // Releases the lease; safe in any state.
     Q_INVOKABLE void stop();
+    // Runs the output step again after the selected output changed, keeping
+    // the lease. Dropping it stops PulseAudio, which takes a connected
+    // Bluetooth speaker down with it. No-op unless starting or ready.
+    void reprepare();
 
 signals:
     void stateChanged();

@@ -40,6 +40,10 @@ the computer.
   Songs. Airplane mode in the quick panel turns every radio off, including
   Bluetooth.
 - Volume is remembered per output.
+- Choosing another output while a song plays keeps the audio stack running and
+  carries on from the same position: stopping PulseAudio would drop a
+  connected Bluetooth speaker. Only a failed connection, a long pause or
+  leaving the player idle lets the audio go.
 
 ## Putting songs on the watch
 

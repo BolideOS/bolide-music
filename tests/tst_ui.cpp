@@ -442,7 +442,7 @@ private slots:
         QTRY_COMPARE(rig().text("playerVolume"), QStringLiteral("20%"));
     }
 
-    void switchingTheOutputReleasesAudioAndKeepsTheVolumePerOutput()
+    void switchingTheOutputKeepsAudioUpAndKeepsTheVolumePerOutput()
     {
         startFirstSong();
         rig().clickNamed("playerBack");
@@ -456,8 +456,15 @@ private slots:
                                           Q_ARG(QVariant, QStringLiteral("C8:24:78:B6:4D:20"))));
         QCOMPARE(rig().viewName(), QStringLiteral("library"));
         QTRY_COMPARE(rig().output->selected(), QStringLiteral("C8:24:78:B6:4D:20"));
+        // The switch keeps the audio lease so PulseAudio and the Bluetooth
+        // link stay up while the new output connects.
+        QVERIFY(rig().lease->held());
+        QCOMPARE(rig().session()->state(), AudioSession::Starting);
+        rig().music->player->releaseAudio();
         QCOMPARE(rig().session()->state(), AudioSession::Idle);
         QVERIFY(!rig().lease->held());
+        // Let the cancelled session's last pactl call finish before the rig goes.
+        QTest::qWait(300);
         QVERIFY(qAbs(rig().backend()->gain - 0.36) < 1e-6);
         QTRY_COMPARE(rig().client->selected(), QStringLiteral("C8:24:78:B6:4D:20"));
 

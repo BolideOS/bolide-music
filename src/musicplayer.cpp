@@ -344,8 +344,28 @@ void MusicPlayer::chooseOutput(const QString &selected)
 {
     if (selected == m_output->selected())
         return;
-    releaseAudio();
+    const bool up = m_session->state() == AudioSession::Starting
+        || m_session->state() == AudioSession::Ready;
+    if (!up) {
+        releaseAudio();
+        m_output->setSelected(selected);
+        return;
+    }
+    // The audio stack stays up across the switch. Releasing the lease stops
+    // PulseAudio, which drops a connected Bluetooth speaker and leaves the
+    // song silent until the stack is brought back.
+    const bool resume = m_wantPlay;
+    park();
     m_output->setSelected(selected);
+    m_session->reprepare();
+    if (resume) {
+        m_wantPlay = true;
+        m_parked = false;
+        m_idleTimer.stop();
+    } else {
+        m_idleTimer.start();
+    }
+    emit changed();
 }
 
 void MusicPlayer::refreshDevices()

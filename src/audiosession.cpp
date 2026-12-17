@@ -60,6 +60,19 @@ void AudioSession::stop()
     m_lease->release();
 }
 
+void AudioSession::reprepare()
+{
+    if (m_state != Starting && m_state != Ready)
+        return;
+    ++m_generation;
+    m_pulsePoll.stop();
+    m_output->cancel();
+    setState(Starting);
+    // Still waiting for powerd: the grant resumes from here on its own.
+    if (m_lease->held())
+        onHeldChanged(true);
+}
+
 void AudioSession::onHeldChanged(bool held)
 {
     if (held) {

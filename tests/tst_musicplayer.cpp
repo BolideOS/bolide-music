@@ -287,16 +287,20 @@ private slots:
         QVERIFY(qAbs(rig().state().value("volume").toReal() - 0.4) < 1e-6);
     }
 
-    void switchingTheOutputReleasesAudioAndKeepsTheVolumePerOutput()
+    void switchingTheOutputKeepsAudioUpAndKeepsTheVolumePerOutput()
     {
         startFirstSong();
         QSignalSpy changed(rig().player.get(), &MusicPlayer::changed);
 
         rig().player->chooseOutput(QStringLiteral("C8:24:78:B6:4D:20"));
         QCOMPARE(rig().output->selected(), QStringLiteral("C8:24:78:B6:4D:20"));
-        QCOMPARE(rig().session->state(), AudioSession::Idle);
-        QVERIFY(!rig().lease->held());
-        QVERIFY(!rig().wantPlay());
+        // PulseAudio must not be stopped by the switch, and the song carries
+        // on once the new output is ready.
+        QVERIFY(rig().lease->held());
+        QVERIFY(!rig().transport->methods.contains(QStringLiteral("ReleaseAudioLease")));
+        QCOMPARE(rig().session->state(), AudioSession::Starting);
+        QVERIFY(rig().wantPlay());
+        QVERIFY(rig().state().value("connecting").toBool());
         QVERIFY(!changed.isEmpty());
         QVERIFY(qAbs(rig().backend->gain - 0.36) < 1e-6);
         QCOMPARE(rig().state().value("selected").toString(),
@@ -306,6 +310,23 @@ private slots:
         changed.clear();
         rig().player->chooseOutput(QStringLiteral("C8:24:78:B6:4D:20"));
         QVERIFY(changed.isEmpty());
+
+        // The test has no BlueZ, so the new output never comes up; cancelling
+        // the connection lets go of the audio like any other cancel.
+        rig().player->toggle();
+        QCOMPARE(rig().session->state(), AudioSession::Idle);
+        QVERIFY(!rig().lease->held());
+        QVERIFY(!rig().wantPlay());
+    }
+
+    void switchingWhileNothingIsRunningOnlyChangesTheSelection()
+    {
+        QVERIFY(rig().player->idle());
+        rig().player->chooseOutput(QStringLiteral("C8:24:78:B6:4D:20"));
+        QCOMPARE(rig().output->selected(), QStringLiteral("C8:24:78:B6:4D:20"));
+        QCOMPARE(rig().session->state(), AudioSession::Idle);
+        QVERIFY(!rig().lease->held());
+        QVERIFY(rig().player->idle());
     }
 
     // --- where each song was left ------------------------------------------
