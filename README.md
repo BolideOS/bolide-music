@@ -44,6 +44,15 @@ the computer.
   carries on from the same position: stopping PulseAudio would drop a
   connected Bluetooth speaker. Only a failed connection, a long pause or
   leaving the player idle lets the audio go.
+- If the Bluetooth speaker disconnects, switches off, goes out of range or
+  Bluetooth is turned off (airplane mode included) while it is the selected
+  output, the player falls back to the watch speaker on its own: the selection
+  changes to "Watch speaker" and stays there, the audio stack stays up, and a
+  song that was playing carries on from the same place at the speaker's own
+  volume. The player shows "Speaker disconnected. Playing on the watch." A
+  paused song stays paused. Pick the Bluetooth speaker again once it is back.
+  This covers a speaker that drops while the audio is up; a speaker that is
+  off when you press play still ends in "Could not connect".
 
 ## Putting songs on the watch
 
@@ -178,8 +187,9 @@ Verified on the watch:
 - The airplane tile shuts every radio down and survives a powerd restart.
   Turning Wi-Fi or Bluetooth on by hand still works inside airplane mode.
   With a speaker connected and a song playing, turning airplane on took
-  Bluetooth down within 3 s, disconnected the speaker and stopped playback
-  (checked from the service state, not by ear).
+  Bluetooth down within 3 s and disconnected the speaker (checked from the
+  service state, not by ear); the player then stopped. Since the speaker
+  fallback, playback moves to the watch speaker instead.
 - Per-file resume, checked over D-Bus: a position is saved on pause and seek,
   survives a service restart, resumes after a cold and a warm start, and is
   cleared at the natural end of a song. A parked song still shows its length.
@@ -190,8 +200,10 @@ Verified on the watch:
   The launcher plugin `006-glances.qml` is installed as a file next to the
   shell binary, so a hand-pushed shell build must push it too.
 
-Not yet verified on the watch: the Wi-Fi upload page (the watch has not yet
-been seen to join a network), playback on the watch speaker (audibility),
-renewal of the audio lease past five minutes, resuming a left-off song and the
-hold-to-delete page as the user sees them, next/previous and the volume
-buttons.
+Not yet verified on the watch: the speaker fallback with a real Bluetooth
+speaker (it passes against the fake audio stack, and the watch runs the new
+build, but the Edifier was off during the check), the Wi-Fi upload page (the
+watch has not yet been seen to join a network), playback on the watch speaker
+(audibility), renewal of the audio lease past five minutes, resuming a
+left-off song and the hold-to-delete page as the user sees them, next/previous
+and the volume buttons.

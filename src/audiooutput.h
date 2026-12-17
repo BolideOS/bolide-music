@@ -15,9 +15,9 @@
 // Where the sound goes: the watch speaker, or a paired Bluetooth speaker or
 // headset. Choosing an output never switches a radio. prepare() connects the
 // chosen device through BlueZ, waits for its PulseAudio sink and makes that
-// sink the default, so the next stream is created on it. It never falls back
-// to the speaker on its own: a watch speaker at full volume in a quiet room is
-// worse than a clear "could not connect".
+// sink the default, so the next stream is created on it. It never changes the
+// selection itself: when the sink goes away it only reports outputLost(), and
+// MusicPlayer moves playback to the watch speaker.
 class AudioOutput : public QObject
 {
     Q_OBJECT
@@ -71,8 +71,8 @@ signals:
     void volumeChanged();
     void prepared();
     void prepareFailed(const QString &message);
-    // The prepared Bluetooth sink disappeared (speaker switched off or out of
-    // range) while it was in use.
+    // The prepared Bluetooth sink disappeared (speaker switched off, out of
+    // range or disconnected) while it was in use.
     void outputLost();
 
 private:

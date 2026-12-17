@@ -252,14 +252,59 @@ private slots:
         QCOMPARE(rig().state().value("position").toLongLong(), 1500LL);
     }
 
-    void aLostSpeakerStopsThePlayer()
+    void aLostSpeakerFallsBackToTheWatchAndKeepsPlaying()
     {
         startFirstSong();
+        rig().backend->pos = 42000;
+        rig().output->setSelected(QStringLiteral("C8:24:78:B6:4D:20"));
+        rig().backend->calls.clear();
+        rig().transport->methods.clear();
+
         emit rig().output->outputLost();
-        QCOMPARE(rig().session->state(), AudioSession::Failed);
-        QCOMPARE(rig().notice(), QStringLiteral("output-lost"));
+
+        QCOMPARE(rig().output->selected(), AudioOutput::kSpeaker);
+        QCOMPARE(rig().state().value("selected").toString(), AudioOutput::kSpeaker);
+        QCOMPARE(rig().notice(), QStringLiteral("fell-back"));
+        QVERIFY(rig().wantPlay());
+        // PulseAudio stays up: letting go of the lease would stop it.
+        QVERIFY(rig().lease->held());
+        QVERIFY(!rig().transport->methods.contains(QStringLiteral("ReleaseAudioLease")));
+
+        QTRY_VERIFY_WITH_TIMEOUT(rig().backend->calls.contains("play"), 8000);
+        QCOMPARE(rig().session->state(), AudioSession::Ready);
+        QCOMPARE(rig().source(), rig().paths.at(0));
+        // The song picks up where the speaker dropped.
+        rig().backend->finishLoading();
+        QCOMPARE(rig().backend->calls.last(), QStringLiteral("seek:42000"));
+        QVERIFY(qAbs(rig().backend->gain - 0.09) < 1e-6);
+    }
+
+    void aLostSpeakerWhilePausedOnlyChangesTheSelection()
+    {
+        startFirstSong();
+        rig().player->toggle();
         QVERIFY(!rig().wantPlay());
-        QVERIFY(rig().player->idle());
+        rig().output->setSelected(QStringLiteral("C8:24:78:B6:4D:20"));
+        rig().backend->calls.clear();
+
+        emit rig().output->outputLost();
+
+        QCOMPARE(rig().output->selected(), AudioOutput::kSpeaker);
+        QCOMPARE(rig().notice(), QStringLiteral("fell-back"));
+        QVERIFY(!rig().wantPlay());
+        QTRY_COMPARE_WITH_TIMEOUT(rig().session->state(), AudioSession::Ready, 8000);
+        QVERIFY(!rig().backend->calls.contains("play"));
+    }
+
+    void aLostSignalWithTheSpeakerSelectedChangesNothing()
+    {
+        startFirstSong();
+        rig().backend->calls.clear();
+        emit rig().output->outputLost();
+        QCOMPARE(rig().session->state(), AudioSession::Ready);
+        QVERIFY(rig().notice().isEmpty());
+        QVERIFY(rig().wantPlay());
+        QVERIFY(rig().backend->calls.isEmpty());
     }
 
     void seekingMovesWithinTheSong()

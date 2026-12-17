@@ -128,6 +128,10 @@ QtObject {
             //% "The speaker disconnected."
             return tr(qsTrId("id-music-err-output-lost"), "id-music-err-output-lost",
                       "The speaker disconnected.")
+        case "fell-back":
+            //% "Speaker disconnected. Playing on the watch."
+            return tr(qsTrId("id-music-fell-back"), "id-music-fell-back",
+                      "Speaker disconnected. Playing on the watch.")
         case "no-lease":
         case "lease-lost":
         case "no-audio":

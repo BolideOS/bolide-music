@@ -32,6 +32,7 @@ MusicPlayer::MusicPlayer(AudioSession *session, AudioOutput *output,
 
     connect(m_session, &AudioSession::stateChanged, this,
             &MusicPlayer::onSessionChanged);
+    connect(m_output, &AudioOutput::outputLost, this, &MusicPlayer::onOutputLost);
     connect(m_output, &AudioOutput::selectedChanged, this, &MusicPlayer::changed);
     connect(m_output, &AudioOutput::devicesChanged, this, &MusicPlayer::changed);
     connect(m_output, &AudioOutput::volumeChanged, this, [this] {
@@ -382,6 +383,15 @@ void MusicPlayer::onSessionChanged()
         park();
         m_notice = m_session->error();
     }
+    emit changed();
+}
+
+void MusicPlayer::onOutputLost()
+{
+    if (m_output->selected() == AudioOutput::kSpeaker)
+        return;
+    chooseOutput(AudioOutput::kSpeaker);
+    m_notice = QStringLiteral("fell-back");
     emit changed();
 }
 

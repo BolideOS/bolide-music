@@ -73,6 +73,11 @@
         <source>Could not play this song.</source>
         <translation>Could not play this song.</translation>
     </message>
+    <message id="id-music-fell-back">
+        <location filename="../src/MusicText.qml" line="69"/>
+        <source>Speaker disconnected. Playing on the watch.</source>
+        <translation>Speaker disconnected. Playing on the watch.</translation>
+    </message>
     <message id="id-music-no-speakers">
         <location filename="../src/MusicText.qml" line="46"/>
         <source>No paired speakers found.</source>

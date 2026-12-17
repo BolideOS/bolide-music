@@ -32,10 +32,6 @@ AudioSession::AudioSession(PowerdAudioLease *lease, AudioOutput *output,
         if (m_state == Starting)
             fail(error);
     });
-    connect(m_output, &AudioOutput::outputLost, this, [this] {
-        if (m_state == Ready)
-            fail(QStringLiteral("output-lost"));
-    });
 }
 
 void AudioSession::start()

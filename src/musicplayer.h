@@ -19,6 +19,10 @@ class ResumeStore;
 // "Parked" means the audio path was released (idle timeout, failure, output
 // change): the next play brings it up again and resumes from where it was.
 //
+// When the selected Bluetooth speaker goes away, the player falls back to the
+// watch speaker: the selection changes to it, the audio stack stays up, a song
+// that was playing carries on from the same place, and the notice says so.
+//
 // With a ResumeStore the place of every song is kept across restarts: it is
 // saved when playback pauses or stops, when the song changes, when the user
 // seeks and every kSaveIntervalMs while playing. Choosing a song resumes it
@@ -81,6 +85,7 @@ private:
     void finished();
     void onSessionChanged();
     void onBackendFailed();
+    void onOutputLost();
     qint64 currentPosition();
     void savePlace(bool event, qint64 positionMs = -1);
     void seekTo(qint64 target);

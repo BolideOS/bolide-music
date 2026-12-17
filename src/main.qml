@@ -207,6 +207,7 @@ Application {
             status: musicClient.connecting ? musicWords.starting
                 : (musicClient.notice !== "" ? musicWords.errorText(musicClient.notice) : "")
             statusIsError: !musicClient.connecting && musicClient.notice !== ""
+                && musicClient.notice !== "fell-back"
             volume: musicClient.volume
             onBackClicked: app.view = "library"
             onPlayToggled: musicClient.toggle()
