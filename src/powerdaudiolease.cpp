@@ -16,6 +16,7 @@ const int kMinRenewMs = 250;
 struct LeaseReply {
     bool ok = false;
     QString leaseId;
+    QString reason;
     int ttlMs = 0;
 };
 
@@ -30,6 +31,7 @@ LeaseReply parseLeaseReply(const QString &json)
     const QJsonObject object = doc.object();
     reply.ok = object.value(QStringLiteral("ok")).toBool(false);
     reply.leaseId = object.value(QStringLiteral("leaseId")).toString();
+    reply.reason = object.value(QStringLiteral("reason")).toString();
     reply.ttlMs = object.value(QStringLiteral("ttlMs")).toInt(0);
     return reply;
 }
@@ -103,6 +105,7 @@ void PowerdAudioLease::acquire(const QString &purpose, int ttlMs)
     m_purpose = purpose;
     m_requestedTtlMs = ttlMs;
     m_reacquireLeft = 1;
+    m_idleRevoked = false;
     startAcquire();
 }
 
@@ -176,10 +179,23 @@ void PowerdAudioLease::onRenewReply(quint64 generation, const QString &reply,
         return;
     }
 
-    // powerd forgot the lease (restart, expiry): drop it and ask once more.
+    // powerd took the lease back because nothing was playing: honour that.
+    // Asking again would keep the audio stack up for nobody.
+    if (parsed.reason == QLatin1String("idle-revoked")) {
+        setIdle();
+        m_idleRevoked = true;
+        emit heldChanged(false);
+        return;
+    }
+
+    // powerd forgot the lease (restart, expiry): drop it and ask once more,
+    // unless the owner gave up on it (or asked afresh) when told it was lost.
+    // Without that check a failed session's own release() is a no-op on the
+    // already idle lease, and the lease asked for here leaks for good.
     setIdle();
+    m_released = false;
     emit heldChanged(false);
-    if (m_reacquireLeft > 0) {
+    if (m_state == Idle && !m_released && m_reacquireLeft > 0) {
         --m_reacquireLeft;
         startAcquire();
     }
@@ -187,6 +203,7 @@ void PowerdAudioLease::onRenewReply(quint64 generation, const QString &reply,
 
 void PowerdAudioLease::release()
 {
+    m_released = true;
     switch (m_state) {
     case Idle:
         break;

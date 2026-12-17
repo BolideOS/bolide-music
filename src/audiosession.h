@@ -46,6 +46,9 @@ public:
 
 signals:
     void stateChanged();
+    // powerd took the lease back from a ready session that had nothing
+    // playing; the session is idle again and nothing failed.
+    void reclaimed();
 
 private:
     void onHeldChanged(bool held);

@@ -180,6 +180,30 @@ private slots:
         QCOMPARE(rig().backend->calls.count(QStringLiteral("seek:42000")), 1);
     }
 
+    void aSongParkedByPowerdReclaimingTheStackResumesQuietly()
+    {
+        rig().transport->ttlMs = 500;
+        startFirstSong();
+        rig().backend->pos = 42000;
+        rig().player->toggle();
+        QVERIFY(rig().lease->held());
+
+        // powerd saw nothing playing and took the audio stack back.
+        rig().transport->renewRefusal = QStringLiteral("idle-revoked");
+        QTRY_COMPARE_WITH_TIMEOUT(rig().session->state(), AudioSession::Idle, 3000);
+        QVERIFY(!rig().lease->held());
+        QVERIFY(!rig().backend->hasSource());
+        QVERIFY(rig().player->idle());
+        QVERIFY(rig().notice().isEmpty());
+        QCOMPARE(rig().state().value("position").toLongLong(), 42000LL);
+
+        rig().transport->renewRefusal.clear();
+        rig().player->toggle();
+        QTRY_COMPARE_WITH_TIMEOUT(rig().session->state(), AudioSession::Ready, 8000);
+        rig().backend->finishLoading();
+        QCOMPARE(rig().backend->calls.last(), QStringLiteral("seek:42000"));
+    }
+
     void togglingWhileConnectingCancelsTheStart()
     {
         rig().player->playQueue(rig().paths, 0);

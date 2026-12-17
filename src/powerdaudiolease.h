@@ -78,6 +78,8 @@ public:
     bool held() const { return m_state == Held; }
     QString leaseId() const { return m_leaseId; }
     bool renewTimerActive() const { return m_renewTimer.isActive(); }
+    // True when the last lease ended because powerd found nothing playing.
+    bool idleRevoked() const { return m_idleRevoked; }
 
     // No-op unless idle. Asynchronous; heldChanged(true) follows on success.
     void acquire(const QString &purpose, int ttlMs);
@@ -106,6 +108,8 @@ private:
     int m_requestedTtlMs = 0;
     int m_ttlMs = 0;
     int m_reacquireLeft = 0;
+    bool m_idleRevoked = false;
+    bool m_released = false;
     quint64 m_generation = 0;
 };
 

@@ -138,6 +138,90 @@ private slots:
         QTRY_VERIFY(transport->methods.contains(QStringLiteral("ReleaseAudioLease")));
     }
 
+    void anIdleRevokedLeaseIsNotAskedForAgain()
+    {
+        auto *transport = new FakeTransport;
+        transport->ttlMs = 500;
+        transport->renewRefusal = QStringLiteral("idle-revoked");
+        PowerdAudioLease lease(transport);
+        QSignalSpy held(&lease, &PowerdAudioLease::heldChanged);
+        lease.acquire(QStringLiteral("music"), 500);
+        QTRY_VERIFY(lease.held());
+        QTRY_VERIFY_WITH_TIMEOUT(!lease.held(), 3000);
+        QVERIFY(lease.idleRevoked());
+        QTest::qWait(600);
+        QCOMPARE(transport->methods.count(QStringLiteral("AcquireAudioLease")), 1);
+        QVERIFY(!lease.held());
+        QCOMPARE(held.count(), 2);
+
+        // A new request starts clean.
+        transport->renewRefusal.clear();
+        lease.acquire(QStringLiteral("music"), 500);
+        QTRY_VERIFY(lease.held());
+        QVERIFY(!lease.idleRevoked());
+    }
+
+    void aReadySessionReclaimedByPowerdGoesIdleWithoutAnError()
+    {
+        auto *transport = new FakeTransport;
+        transport->ttlMs = 500;
+        PowerdAudioLease lease(transport);
+        AudioOutput output(path("reclaimed.ini"));
+        writeFile(path("up"), "x");
+        AudioSession session(&lease, &output);
+        QSignalSpy reclaimed(&session, &AudioSession::reclaimed);
+        session.start();
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), AudioSession::Ready, 8000);
+
+        transport->renewRefusal = QStringLiteral("idle-revoked");
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), AudioSession::Idle, 3000);
+        QCOMPARE(reclaimed.count(), 1);
+        QVERIFY(session.error().isEmpty());
+        QVERIFY(!lease.held());
+        QTest::qWait(600);
+        QCOMPARE(transport->methods.count(QStringLiteral("AcquireAudioLease")), 1);
+
+        // The next start brings the stack back.
+        transport->renewRefusal.clear();
+        session.start();
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), AudioSession::Ready, 8000);
+        QVERIFY(lease.held());
+        session.stop();
+    }
+
+    void aSessionThatLostItsLeaseDoesNotLeakAReacquiredOne()
+    {
+        auto *transport = new FakeTransport;
+        transport->ttlMs = 500;
+        PowerdAudioLease lease(transport);
+        AudioOutput output(path("lost.ini"));
+        writeFile(path("up"), "x");
+        AudioSession session(&lease, &output);
+        session.start();
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), AudioSession::Ready, 8000);
+
+        // powerd restarted and no longer knows the lease.
+        transport->renewRefusal = QStringLiteral("unknown-lease");
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), AudioSession::Failed, 3000);
+        QCOMPARE(session.error(), QStringLiteral("lease-lost"));
+        QTest::qWait(1200);
+        QVERIFY(!lease.held());
+        QVERIFY(!lease.renewTimerActive());
+        QCOMPARE(transport->methods.count(QStringLiteral("AcquireAudioLease")), 1);
+    }
+
+    void aGrantNobodyWaitsForIsGivenBack()
+    {
+        auto *transport = new FakeTransport;
+        PowerdAudioLease lease(transport);
+        AudioOutput output(path("stray.ini"));
+        AudioSession session(&lease, &output);
+        // A lease granted while the session is idle, as a late reacquire is.
+        lease.acquire(QStringLiteral("music"), 90000);
+        QTRY_VERIFY(transport->methods.contains(QStringLiteral("ReleaseAudioLease")));
+        QVERIFY(!lease.held());
+    }
+
     void sessionFailsWhenPowerdRefuses()
     {
         auto *transport = new FakeTransport;

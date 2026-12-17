@@ -72,10 +72,24 @@ void AudioSession::reprepare()
 void AudioSession::onHeldChanged(bool held)
 {
     if (held) {
-        if (m_state != Starting)
-            return;
-        m_pulsePollsLeft = kPulsePolls;
-        pollPulse();
+        if (m_state == Starting) {
+            m_pulsePollsLeft = kPulsePolls;
+            pollPulse();
+        } else if (m_state == Idle || m_state == Failed) {
+            // Nobody is waiting for this grant (a reacquire that raced a
+            // stop or a failure): give it back, or it is renewed forever.
+            m_lease->release();
+        }
+        return;
+    }
+    if (m_state == Ready && m_lease->idleRevoked()) {
+        // powerd found nothing playing and reclaimed the audio stack. That is
+        // not an error: the next play brings it back.
+        ++m_generation;
+        m_pulsePoll.stop();
+        m_output->cancel();
+        setState(Idle);
+        emit reclaimed();
         return;
     }
     // powerd dropped the lease (expired, restarted) while we relied on it.

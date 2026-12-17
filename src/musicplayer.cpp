@@ -32,6 +32,12 @@ MusicPlayer::MusicPlayer(AudioSession *session, AudioOutput *output,
 
     connect(m_session, &AudioSession::stateChanged, this,
             &MusicPlayer::onSessionChanged);
+    // powerd reclaimed an unused audio stack: park where the song was left.
+    connect(m_session, &AudioSession::reclaimed, this, [this] {
+        m_idleTimer.stop();
+        park();
+        emit changed();
+    });
     connect(m_output, &AudioOutput::outputLost, this, &MusicPlayer::onOutputLost);
     connect(m_output, &AudioOutput::selectedChanged, this, &MusicPlayer::changed);
     connect(m_output, &AudioOutput::devicesChanged, this, &MusicPlayer::changed);
